@@ -29,15 +29,16 @@
 		type ExportSettings
 	} from '#lib/features/export/export_files.ts';
 	import ExportPanel from '#lib/features/export/ExportPanel.svelte';
-	import StepRow from '#lib/features/history/StepRow.svelte';
 	import LibraryStrip from '#lib/features/library/LibraryStrip.svelte';
 	import { ProjectInterface } from '#lib/features/interface/project_interface.svelte.ts';
 	import NavigationBar from '#lib/features/navigation/NavigationBar.svelte';
 	import PieceTree from '#lib/features/piece_tree/PieceTree.svelte';
+	import { step_label } from '#lib/features/piece_tree/step_labels.ts';
 	import PlaybackBar from '#lib/features/playback/PlaybackBar.svelte';
 	import PriorsPanel from '#lib/features/priors/PriorsPanel.svelte';
 	import { References } from '#lib/features/priors/references.svelte.ts';
 	import PromptBox from '#lib/features/prompting/PromptBox.svelte';
+	import StepReasoning from '#lib/features/step_reasoning/StepReasoning.svelte';
 	import TasteReasonPicker from '#lib/features/taste_reasons/TasteReasonPicker.svelte';
 	import StepValidator from '#lib/features/workspace/StepValidator.svelte';
 	import { Workspace } from '#lib/features/workspace/workspace.svelte.ts';
@@ -103,10 +104,10 @@
 		}
 
 		const step_number = workspace.accepted_steps.indexOf(step) + 1;
-		const step_count = workspace.accepted_steps.length;
-		return step_number === step_count
-			? `Continue from step ${step_number}`
-			: `Fork from step ${step_number} of ${step_count}`;
+		const label = step_label(workspace.node_letter, step_number);
+		return step_number === workspace.accepted_steps.length
+			? `Continue from ${label}`
+			: `Fork from ${label}`;
 	});
 
 	// Store pending interface changes, which the server reads, then start the generation.
@@ -323,13 +324,13 @@
 		{/if}
 
 		{#if workspace.node && !workspace.is_uploaded_node}
-			<StepRow
+			<StepReasoning
 				steps={workspace.node.steps}
 				selected_step={workspace.selected_step}
-				is_drawing={workspace.is_generating && !workspace.generation?.is_paused}
+				node_letter={workspace.node_letter}
+				is_drawing={workspace.is_drawing}
 				drawing_reasoning={workspace.generation?.reasoning_text ?? ''}
 				failure_message={workspace.generation?.failure_message ?? null}
-				on_select={(step_id: string) => workspace.select_step(step_id)}
 			/>
 		{/if}
 
@@ -392,8 +393,11 @@
 		<PieceTree
 			nodes={workspace.piece?.nodes ?? []}
 			selected_node_id={workspace.node?.id ?? null}
+			selected_step_id={workspace.selected_step?.id ?? null}
+			drawing_node_id={workspace.is_drawing ? (workspace.node?.id ?? null) : null}
 			is_locked={workspace.is_generating}
-			on_select={(node_id: string) => workspace.select_node(node_id)}
+			on_select={(node_id: string, step_id: string | null) =>
+				workspace.select_node_step(node_id, step_id)}
 		/>
 	</div>
 

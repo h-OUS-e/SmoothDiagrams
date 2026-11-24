@@ -161,8 +161,6 @@ export async function mock_piece_with_node(page: Page, node: NodeDetail) {
 		nodes: [
 			{
 				...node,
-				step_count: node.steps.length,
-				render_svg: node.steps.at(-1)?.render_svg ?? null,
 				export_count: node.exports.length
 			}
 		]

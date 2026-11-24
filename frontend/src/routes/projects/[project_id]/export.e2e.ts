@@ -81,7 +81,7 @@ test('exports a Svelte component whose defaults are the values on screen', async
 
 	// The export is listed, and the node is marked as exported in the tree.
 	await expect(page.getByRole('heading', { name: 'Exports of this node' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Rings (exported)' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Step A1, node A exported' })).toBeVisible();
 });
 
 test('exports a PNG at the width the director sets', async ({ page }) => {

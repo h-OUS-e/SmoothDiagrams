@@ -82,6 +82,16 @@ class StepDetail(ApiModel):
 	created_at: datetime
 
 
+class StepSummary(ApiModel):
+	"""What the piece's tree shows of a step: its render, without its source."""
+
+	id: uuid.UUID
+	step_index: int
+	step_reasoning: str
+	render_svg: str
+	is_rejected: bool
+
+
 class ExportDetail(ApiModel):
 	id: uuid.UUID
 	node_id: uuid.UUID
@@ -109,10 +119,8 @@ class NodeSummary(ApiModel):
 	image_asset_id: uuid.UUID | None
 	interface_version_id: uuid.UUID | None
 	created_at: datetime
-	# Number of steps that were not rejected.
-	step_count: int
-	# Render of the newest step that was not rejected.
-	render_svg: str | None
+	# Every step of the node in the order it was drawn, rejected ones included.
+	steps: list[StepSummary]
 	# Number of times the node was exported.
 	export_count: int
 

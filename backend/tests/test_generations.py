@@ -104,8 +104,9 @@ def test_steps_are_saved_as_they_render(
 	assert [step["step_reasoning"] for step in node["steps"]] == ["Circle first", "Then a rect"]
 
 	[summary] = client.get(f"/pieces/{piece_id}").json()["nodes"]
-	assert summary["step_count"] == 2
-	assert summary["render_svg"] == rendered_svg
+	assert [step["step_reasoning"] for step in summary["steps"]] == ["Circle first", "Then a rect"]
+	assert summary["steps"][-1]["render_svg"] == rendered_svg
+	assert "source" not in summary["steps"][0]
 	assert client.get("/projects").json()[0]["cover_svg"] == rendered_svg
 
 

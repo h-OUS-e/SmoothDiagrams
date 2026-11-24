@@ -24,6 +24,7 @@ import {
 } from '#lib/features/diagram_viewer/diagram_parameters.ts';
 import { ViewerChoices } from '#lib/features/diagram_viewer/viewer_choices.svelte.ts';
 import type { ViewerOutcome } from '#lib/features/diagram_viewer/viewer_outcome.ts';
+import { letter_nodes } from '#lib/features/piece_tree/step_labels.ts';
 import { DrivingSweeps } from '#lib/features/driving_parameters/driving_sweeps.svelte.ts';
 import { UndoStack } from '#lib/state/undo_stack.svelte.ts';
 
@@ -48,7 +49,6 @@ const save_delay = 400;
 
 // Return the summary of a node, as the piece's tree shows it.
 function summarize_node(node: NodeDetail): NodeSummary {
-	const accepted_steps = node.steps.filter((step) => !step.is_rejected);
 	return {
 		id: node.id,
 		piece_id: node.piece_id,
@@ -63,8 +63,13 @@ function summarize_node(node: NodeDetail): NodeSummary {
 		image_asset_id: node.image_asset_id,
 		interface_version_id: node.interface_version_id,
 		created_at: node.created_at,
-		step_count: accepted_steps.length,
-		render_svg: accepted_steps.at(-1)?.render_svg ?? null,
+		steps: node.steps.map((step) => ({
+			id: step.id,
+			step_index: step.step_index,
+			step_reasoning: step.step_reasoning,
+			render_svg: step.render_svg,
+			is_rejected: step.is_rejected
+		})),
 		export_count: node.exports.length
 	};
 }
@@ -129,6 +134,12 @@ export class Workspace {
 			: (this.selected_step?.source ?? this.node?.parent_step?.source ?? null)
 	);
 	is_generating = $derived(this.generation !== null);
+	// Whether a step is being written right now, which it is not while a generation is paused.
+	is_drawing = $derived(this.generation !== null && !this.generation.is_paused);
+
+	// Letter of every node of the open piece by node id, in the order the nodes were made.
+	node_letters: Map<string, string> = $derived(letter_nodes(this.piece?.nodes ?? []));
+	node_letter: string = $derived(this.node ? (this.node_letters.get(this.node.id) ?? '') : '');
 
 	// Whether the viewer shows the selected step, so that what is exported is what is on screen.
 	can_export = $derived(
@@ -204,6 +215,15 @@ export class Workspace {
 	// Select a step of the selected node; the newest one keeps following a generation.
 	select_step(step_id: string) {
 		this.selected_step_id = step_id === this.accepted_steps.at(-1)?.id ? null : step_id;
+	}
+
+	// Select a step of any node in the tree, or the node alone when the frame shows no step.
+	async select_node_step(node_id: string, step_id: string | null) {
+		if (node_id !== this.node?.id) {
+			await this.select_node(node_id);
+			if (this.node?.id !== node_id) return;
+		}
+		if (step_id !== null) this.select_step(step_id);
 	}
 
 	// Add a piece to the project and open it.

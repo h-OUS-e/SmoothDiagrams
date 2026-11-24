@@ -57,6 +57,12 @@ export type StepDetail = {
 	created_at: string;
 };
 
+// What the piece's tree shows of a step: its render, without its source.
+export type StepSummary = Pick<
+	StepDetail,
+	'id' | 'step_index' | 'step_reasoning' | 'render_svg' | 'is_rejected'
+>;
+
 export type ExportFormat = 'svelte' | 'svg' | 'png' | 'jpeg';
 
 // What an export was made from: a step, as it looked with these values at this time.
@@ -98,8 +104,8 @@ type NodeBase = {
 };
 
 export type NodeSummary = NodeBase & {
-	step_count: number;
-	render_svg: string | null;
+	// Every step of the node in the order it was drawn, rejected ones included.
+	steps: StepSummary[];
 	// Number of times the node was exported.
 	export_count: number;
 };

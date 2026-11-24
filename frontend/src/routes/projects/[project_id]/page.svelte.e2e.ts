@@ -46,7 +46,7 @@ test('renders a proposed step, saves it, and exposes its parameters', async ({ p
 
 	// The step shows in the viewer with the diagram's default of three rings.
 	const diagram = page.frameLocator('iframe[title="Diagram"]').first();
-	await expect(page.getByRole('button', { name: 'Step 1' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Step A1' })).toBeVisible();
 	await expect(page.getByText('Reasoning of step 1')).toBeVisible();
 	await expect(diagram.locator('circle')).toHaveCount(3);
 
@@ -99,7 +99,7 @@ test('shows the styles a later step changes, not the ones of the step before', a
 	// So does the viewer, for the newest step and for an earlier one selected again.
 	const ring = page.frameLocator('iframe[title="Diagram"]').first().locator('circle').first();
 	await expect(ring).toHaveCSS('stroke-width', '7px');
-	await page.getByRole('button', { name: 'Step 1' }).click();
+	await page.getByRole('button', { name: 'Step A1' }).click();
 	await expect(ring).toHaveCSS('stroke-width', '2px');
 });
 

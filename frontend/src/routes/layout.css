@@ -83,6 +83,20 @@ body {
 	outline-offset: 2px;
 }
 
+/* ------------------------------------------------------------------ */
+/* Scroll areas                                                        */
+/* ------------------------------------------------------------------ */
+
+/* Draw a thin scrollbar in the panel's own grays, darker under the pointer. */
+.scroll_area {
+	scrollbar-width: thin;
+	scrollbar-color: var(--color-rule) transparent;
+}
+
+.scroll_area:hover {
+	scrollbar-color: var(--color-graphite) transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	* {
 		transition-duration: 0.01ms !important;

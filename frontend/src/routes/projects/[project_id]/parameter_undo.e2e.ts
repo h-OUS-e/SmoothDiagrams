@@ -84,7 +84,7 @@ test('leaves undo inside a text box to the text box', async ({ page }) => {
 	await expect(diagram.locator('circle')).toHaveCount(7);
 
 	// Undo while typing a prompt, which must not take back the parameter change.
-	const prompt_box = page.getByLabel('Continue from step 1');
+	const prompt_box = page.getByLabel('Continue from A1');
 	await prompt_box.fill('Add a label');
 	await prompt_box.press('Control+z');
 	await expect(diagram.locator('circle')).toHaveCount(7);
