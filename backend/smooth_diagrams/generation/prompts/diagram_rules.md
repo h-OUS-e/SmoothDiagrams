@@ -29,6 +29,13 @@ The source is compiled and run in a sandbox with no network access. These rules 
    - the default value lives only in the `$props()` destructuring, as a literal. Do not repeat it in `parameters`.
 5. Animate from time, never from timers. If the diagram moves, add `export const animation = { duration: <seconds>, loop: <true or false> }` to the module script, take a `time` prop (seconds, starting at 0), and derive every moving value from `time`. The director scrubs `time` with a slider, so `setTimeout`, `requestAnimationFrame`, CSS animations, and SMIL would all break scrubbing and must not be used.
 6. Put static styling in a `<style>` block with class selectors.
+7. Name the driving parameters when the diagram shows how one value drives what it depicts, such as a sun's angle driving the area a panel catches. List one to five of them in the module script as `export const driving_parameters = [{ name: '<parameter name>', sweep_duration: <seconds> }]`, written as literal data only:
+   - every `name` is a `number` parameter from `parameters`;
+   - `sweep_duration` is optional, the seconds one sweep from min to max takes (4 when left out);
+   - the viewer sweeps each one back and forth between its min and max beside a play slider, so pick the values whose motion explains the diagram, not every number;
+   - add `export const slider_placement = 'inside'` to put the sliders on the diagram's sheet, or `'outside'` to put them below it. It is `'inside'` when left out.
+
+   When the motion is one value driving another, prefer a driving parameter over a `time` animation, because the director can drag and pause it.
 
 ## Example of the format
 
@@ -43,6 +50,9 @@ This shows the format only. Do not imitate its subject or look.
 		{ name: 'drift', label: 'Drift', kind: 'number', group: 'animation', min: 0, max: 20, step: 1 },
 		{ name: 'caption', label: 'Caption', kind: 'text', group: 'copy' }
 	];
+
+	export const driving_parameters = [{ name: 'spacing', sweep_duration: 5 }];
+	export const slider_placement = 'outside';
 
 	export const animation = { duration: 6, loop: true };
 </script>

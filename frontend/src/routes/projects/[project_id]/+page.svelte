@@ -11,12 +11,18 @@
 	import FileButton from '#lib/components/ui/FileButton.svelte';
 	import ResizeHandle from '#lib/components/ui/ResizeHandle.svelte';
 	import ControlsPanel from '#lib/features/controls/ControlsPanel.svelte';
-	import type { ParameterValue } from '#lib/features/diagram_viewer/diagram_parameters.ts';
+	import type {
+		ParameterValue,
+		SliderPlacement
+	} from '#lib/features/diagram_viewer/diagram_parameters.ts';
 	import DiagramViewer from '#lib/features/diagram_viewer/DiagramViewer.svelte';
+	import type { DiagramView } from '#lib/features/diagram_viewer/viewer_choices.svelte.ts';
 	import {
 		read_view_box_size,
 		type ViewerExports
 	} from '#lib/features/diagram_viewer/viewer_outcome.ts';
+	import ViewBar from '#lib/features/diagram_viewer/ViewBar.svelte';
+	import DrivingSliders from '#lib/features/driving_parameters/DrivingSliders.svelte';
 	import {
 		build_export_file,
 		download_file,
@@ -74,6 +80,17 @@
 	// Size of the selected step's diagram in its own units, which an exported image is scaled from.
 	let diagram_size = $derived(
 		workspace.selected_step ? read_view_box_size(workspace.selected_step.render_svg) : null
+	);
+
+	let driving_parameter_names = $derived(
+		workspace.driving_sweeps.driving_parameters.map(
+			(driving_parameter) => driving_parameter.parameter.name
+		)
+	);
+
+	// Whether the viewer shows the Driving Parameter sliders with the diagram.
+	let is_parametric_view = $derived(
+		driving_parameter_names.length > 0 && workspace.viewer_choices.view === 'parametric'
 	);
 
 	// Say in the director's words what a new prompt would start from.
@@ -161,6 +178,9 @@
 		else workspace.redo_parameter_change();
 	}
 
+	// Move the playing sweeps of the shown diagram's Driving Parameters on every animation frame.
+	$effect(() => workspace.driving_sweeps.run_frames());
+
 	// Close the socket and drop the waiting saves of state that is being replaced or left.
 	$effect(() => {
 		const current_workspace = workspace;
@@ -179,6 +199,15 @@
 </svelte:head>
 
 <svelte:window onkeydown={handle_keydown} />
+
+<!-- Show the Driving Parameter sliders, which the viewer and the Driving tab share -->
+{#snippet driving_sliders()}
+	<DrivingSliders
+		driving_sweeps={workspace.driving_sweeps}
+		on_change={(name: string, value: number) => workspace.set_driving_parameter_value(name, value)}
+		on_change_ended={() => workspace.end_parameter_change()}
+	/>
+{/snippet}
 
 <div class="project_page" style:--priors-width="{priors_size.size}px">
 	<header class="top">
@@ -244,7 +273,18 @@
 	</div>
 
 	<main class="stage">
-		<!-- Show the diagram of the selected step, the uploaded image, or why there is neither. -->
+		{#if !workspace.is_uploaded_node && workspace.shown_source !== null}
+			<ViewBar
+				view={workspace.viewer_choices.view}
+				slider_placement={workspace.slider_placement}
+				has_driving_parameters={driving_parameter_names.length > 0}
+				on_view_change={(view: DiagramView) => (workspace.viewer_choices.view = view)}
+				on_slider_placement_change={(slider_placement: SliderPlacement) =>
+					(workspace.viewer_choices.slider_placement = slider_placement)}
+			/>
+		{/if}
+
+		<!-- Show the diagram of the selected step, the uploaded image, or why there is neither -->
 		<div class="viewer">
 			{#if workspace.is_uploaded_node && workspace.node?.image_asset_id}
 				<img
@@ -259,6 +299,8 @@
 					values={workspace.parameter_values}
 					time={workspace.time}
 					on_outcome={workspace.handle_viewer_outcome}
+					sliders={is_parametric_view ? driving_sliders : undefined}
+					slider_placement={workspace.slider_placement}
 				/>
 			{:else if workspace.node?.failure_message}
 				<div class="notice" role="alert">
@@ -320,6 +362,7 @@
 	<div class="controls">
 		<ControlsPanel
 			parameters={workspace.parameters}
+			{driving_parameter_names}
 			parameter_values={workspace.parameter_values}
 			on_parameter_change={(name: string, value: ParameterValue) =>
 				workspace.set_parameter_value(name, value)}
@@ -331,6 +374,7 @@
 			{project_interface}
 			model_options={data.model_catalog.models}
 			is_generating={workspace.is_generating}
+			driving_tab={driving_sliders}
 		>
 			{#snippet export_tab()}
 				<ExportPanel

@@ -23,6 +23,9 @@
 	/* Page a diagram is drawn on, light in every theme so a diagram looks as it exports. */
 	--color-sheet: #fdfdfb;
 
+	/* Ink of controls drawn on the sheet, dark in every theme like the sheet is light. */
+	--color-sheet-ink: #1b1d21;
+
 	/* Ink of a filled button under the pointer. */
 	--color-ink-hover: #000;
 

@@ -1,18 +1,12 @@
 /* Result of the viewer trying to show one diagram source. */
 
-import type { DiagramAnimation, DiagramParameter } from './diagram_parameters.ts';
+import type { DiagramControls } from './diagram_parameters.ts';
 import type { RenderFailureStage } from './sandbox/sandbox_messages.ts';
 
 export type ViewerFailureStage = 'compile' | RenderFailureStage;
 
 export type ViewerOutcome =
-	| {
-			ok: true;
-			source: string;
-			svg_markup: string;
-			parameters: DiagramParameter[];
-			animation: DiagramAnimation | null;
-	  }
+	| ({ ok: true; source: string; svg_markup: string } & DiagramControls)
 	| { ok: false; source: string; stage: ViewerFailureStage; message: string };
 
 // What a viewer exposes to the component that holds a reference to it.

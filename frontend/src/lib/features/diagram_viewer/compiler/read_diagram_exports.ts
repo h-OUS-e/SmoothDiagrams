@@ -1,19 +1,24 @@
-/* Read a diagram's exposed parameters and animation from its parsed source, without running it. */
+/* Read what a diagram exposes to the Controls from its parsed source, without running it. */
 
 import type * as ESTree from 'estree';
 import type { AST } from 'svelte/compiler';
 import {
+	default_slider_placement,
+	default_sweep_duration,
+	max_driving_parameter_count,
 	parameter_groups,
+	slider_placements,
 	time_prop,
 	type DiagramAnimation,
+	type DiagramControls,
 	type DiagramParameter,
-	type ParameterGroup
+	type DrivingParameter,
+	type ParameterGroup,
+	type SliderPlacement
 } from '../diagram_parameters.ts';
 import { diagram_modules } from '../sandbox/sandbox_modules.ts';
 
-export type DiagramExports = {
-	parameters: DiagramParameter[];
-	animation: DiagramAnimation | null;
+export type DiagramExports = DiagramControls & {
 	problems: string[];
 };
 
@@ -361,6 +366,115 @@ function read_animation(root: AST.Root, problems: string[]): DiagramAnimation | 
 }
 
 /* ------------------------------------------------------------------ */
+/* Driving Parameters                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Build one Driving Parameter from its entry in `driving_parameters`.
+ *
+ * Args:
+ *   entry: One evaluated item of the exported `driving_parameters` array.
+ *   parameters: Exposed parameters the source declares, which the entry must name.
+ *   problems: List that receives a message for everything wrong with the entry.
+ *
+ * Returns:
+ *   The Driving Parameter, or null when the entry has a problem.
+ */
+function read_driving_parameter(
+	entry: unknown,
+	parameters: DiagramParameter[],
+	problems: string[]
+): DrivingParameter | null {
+	// Find the number parameter the entry names.
+	if (!is_record(entry) || typeof entry.name !== 'string') {
+		problems.push('Every item of `driving_parameters` must be an object with a string name.');
+		return null;
+	}
+	const name = entry.name;
+	const parameter = parameters.find((candidate) => candidate.name === name);
+	if (!parameter) {
+		problems.push(`Driving parameter "${name}" must name an entry of \`parameters\`.`);
+		return null;
+	}
+	if (parameter.kind !== 'number') {
+		problems.push(`Driving parameter "${name}" must name a number parameter.`);
+		return null;
+	}
+
+	// Check the sweep duration, which falls back to the default when left out.
+	const sweep_duration = entry.sweep_duration ?? default_sweep_duration;
+	if (!is_finite_number(sweep_duration) || sweep_duration <= 0) {
+		problems.push(`Driving parameter "${name}" needs a positive sweep_duration in seconds.`);
+		return null;
+	}
+	return { parameter, sweep_duration };
+}
+
+// Return every Driving Parameter declared by the module script's `driving_parameters` export.
+function read_driving_parameters(
+	root: AST.Root,
+	parameters: DiagramParameter[],
+	problems: string[]
+): DrivingParameter[] {
+	const driving_parameters_node = find_module_export(root.module, 'driving_parameters');
+	if (!driving_parameters_node) return [];
+
+	// Evaluate the export, which must be a short array of plain literal data.
+	let entries: unknown;
+	try {
+		entries = evaluate_literal(driving_parameters_node);
+	} catch {
+		problems.push(
+			'`driving_parameters` must be an array of object literals with literal values only.'
+		);
+		return [];
+	}
+	if (!Array.isArray(entries)) {
+		problems.push('`driving_parameters` must be an array.');
+		return [];
+	}
+	if (entries.length > max_driving_parameter_count) {
+		problems.push(
+			`\`driving_parameters\` may list at most ${max_driving_parameter_count} parameters.`
+		);
+		return [];
+	}
+
+	// Build each Driving Parameter, rejecting names that repeat.
+	const driving_parameters: DrivingParameter[] = [];
+	for (const entry of entries) {
+		const driving_parameter = read_driving_parameter(entry, parameters, problems);
+		if (!driving_parameter) continue;
+		const name = driving_parameter.parameter.name;
+		if (driving_parameters.some((existing) => existing.parameter.name === name)) {
+			problems.push(`Driving parameter "${name}" is listed more than once.`);
+			continue;
+		}
+		driving_parameters.push(driving_parameter);
+	}
+	return driving_parameters;
+}
+
+// Return the slider placement declared by the module script's `slider_placement` export.
+function read_slider_placement(root: AST.Root, problems: string[]): SliderPlacement {
+	const slider_placement_node = find_module_export(root.module, 'slider_placement');
+	if (!slider_placement_node) return default_slider_placement;
+
+	// Treat an expression that is not a literal like any other value that is not a placement.
+	let slider_placement: unknown;
+	try {
+		slider_placement = evaluate_literal(slider_placement_node);
+	} catch {
+		slider_placement = undefined;
+	}
+	if (!slider_placements.includes(slider_placement as SliderPlacement)) {
+		problems.push(`\`slider_placement\` must be one of: ${slider_placements.join(', ')}.`);
+		return default_slider_placement;
+	}
+	return slider_placement as SliderPlacement;
+}
+
+/* ------------------------------------------------------------------ */
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -368,6 +482,8 @@ function read_animation(root: AST.Root, problems: string[]): DiagramAnimation | 
 export function read_diagram_exports(root: AST.Root): DiagramExports {
 	const problems = find_import_problems(root);
 	const parameters = read_parameters(root, problems);
+	const driving_parameters = read_driving_parameters(root, parameters, problems);
+	const slider_placement = read_slider_placement(root, problems);
 	const animation = read_animation(root, problems);
-	return { parameters, animation, problems };
+	return { parameters, driving_parameters, slider_placement, animation, problems };
 }

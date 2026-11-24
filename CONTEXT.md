@@ -14,6 +14,12 @@ components live in `frontend/src/lib/components/`; components tied to a particul
 route or feature can live beside that code.
 _Avoid_: widget, UI module
 
+### Director
+
+The person who uses the app: they describe what they want, steer the model, and
+judge Diagrams, but never edit source or vectors themselves.
+_Avoid_: user
+
 ### Project
 
 The top-level container for one body of work. A project holds Pieces, Priors, and
@@ -34,7 +40,7 @@ _Avoid_: version, revision
 
 ### Uploaded Node
 
-A Node that holds an image the user brought in from outside the app instead of
+A Node that holds an image the director brought in from outside the app instead of
 source. It has no Steps and no exposed parameters.
 _Avoid_: imported node, attachment
 
@@ -45,7 +51,7 @@ _Avoid_: image, picture
 
 ### Prior
 
-A reference the user selects to guide generation in one Project: an item picked
+A reference the director selects to guide generation in one Project: an item picked
 from the Library, or a text of its own such as a brief.
 _Avoid_: reference, example
 
@@ -63,7 +69,7 @@ _Avoid_: permanent prior
 ### Library
 
 A collection shared across Projects that holds reference images and Nodes the
-user has sent to it. It is where Priors are picked from, not a view of the current
+director has sent to it. It is where Priors are picked from, not a view of the current
 Project's Pieces. It is ordered by date, by name, or by how much each item looks
 like one the director picks.
 _Avoid_: gallery, assets
@@ -115,9 +121,34 @@ a kind (number, color, text, boolean, select) and a group (general, styling,
 animation, copy).
 _Avoid_: prop, setting, knob
 
+### Driving Parameter
+
+A number Exposed Parameter the model picks as one that drives what the Diagram
+shows, such as the sun's angle driving a panel's lit area. A Diagram has none or
+one to five, and each one can sweep back and forth on its own.
+_Avoid_: main parameter, independent variable
+
+### Sweep
+
+The back and forth motion of a Driving Parameter between its minimum and maximum.
+It is separate from the animation a Diagram derives from time.
+_Avoid_: loop, oscillation
+
+### Parametric View
+
+The way of showing a Diagram with its Driving Parameter sliders beside or on its
+sheet, sweeping. The model picks where the sliders sit, and the director can
+switch it.
+_Avoid_: interactive mode, live view
+
+### Static View
+
+The way of showing a Diagram on its own, without Driving Parameter sliders.
+_Avoid_: plain mode, still view
+
 ### Taste Reason
 
-The user's explanation for continuing from a Node, picked from candidates offered
+The director's explanation for continuing from a Node, picked from candidates offered
 by a separate agent or written freely. A picked Taste Reason guides every later
 generation on that branch.
 _Avoid_: reasoning, feedback
@@ -286,4 +317,11 @@ A diagram that moves declares its duration and derives everything from a `time`
 prop the viewer supplies. Timers, CSS animations, and SMIL are forbidden in the
 prompt, because the play slider could not scrub them and a later export could not
 capture them frame by frame.
+
+### A Sweep is run by the viewer, beside the time animation
+
+A Driving Parameter is an ordinary number prop; the source only names it and may
+give a sweep duration. The viewer moves its value, so the director can drag it,
+pause it, or sweep it while the time animation plays, which a motion the source
+derived from `time` would not allow. The two run independently.
 

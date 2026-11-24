@@ -1,9 +1,12 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { compile_in_worker } from './compiler/compile_client.ts';
-	import type {
-		DiagramAnimation,
-		DiagramParameter,
-		ParameterValues
+	import DiagramBlock from './DiagramBlock.svelte';
+	import {
+		default_slider_placement,
+		type DiagramControls,
+		type ParameterValues,
+		type SliderPlacement
 	} from './diagram_parameters.ts';
 	import SandboxFrame from './SandboxFrame.svelte';
 	import type { RenderFailureStage } from './sandbox/sandbox_messages.ts';
@@ -19,13 +22,14 @@
 		values: ParameterValues;
 		time: number;
 		on_outcome: (outcome: ViewerOutcome) => void;
+		// Driving Parameter sliders to show with the diagram, or undefined in Static View.
+		sliders?: Snippet;
+		slider_placement?: SliderPlacement;
 	};
 
-	type CompiledDiagram = {
+	type CompiledDiagram = DiagramControls & {
 		source: string;
 		code: string;
-		parameters: DiagramParameter[];
-		animation: DiagramAnimation | null;
 	};
 
 	type ViewerFailure = {
@@ -33,7 +37,14 @@
 		message: string;
 	};
 
-	let { source, values, time, on_outcome }: Props = $props();
+	let {
+		source,
+		values,
+		time,
+		on_outcome,
+		sliders,
+		slider_placement = default_slider_placement
+	}: Props = $props();
 
 	let sandbox_frame: ViewerExports | undefined = $state();
 	let compiled: CompiledDiagram | null = $state.raw(null);
@@ -62,6 +73,8 @@
 			source: compiled.source,
 			svg_markup,
 			parameters: compiled.parameters,
+			driving_parameters: compiled.driving_parameters,
+			slider_placement: compiled.slider_placement,
 			animation: compiled.animation
 		});
 	}
@@ -94,6 +107,8 @@
 					source: next_source,
 					code: outcome.code,
 					parameters: outcome.parameters,
+					driving_parameters: outcome.driving_parameters,
+					slider_placement: outcome.slider_placement,
 					animation: outcome.animation
 				};
 				compile_count += 1;
@@ -109,19 +124,21 @@
 </script>
 
 <div class="stage">
-	<!-- Show the diagram on a sheet that takes the diagram's own proportions. -->
-	<div class="sheet" style:--aspect-ratio={aspect_ratio}>
-		<SandboxFrame
-			bind:this={sandbox_frame}
-			code={compiled?.code ?? null}
-			render_key={compile_count}
-			{values}
-			{time}
-			title="Diagram"
-			on_rendered={handle_rendered}
-			on_failed={handle_failed}
-		/>
-	</div>
+	<!-- Show the diagram on a sheet that takes the diagram's own proportions, with any sliders -->
+	<DiagramBlock {aspect_ratio} {slider_placement} {sliders}>
+		{#snippet drawing()}
+			<SandboxFrame
+				bind:this={sandbox_frame}
+				code={compiled?.code ?? null}
+				render_key={compile_count}
+				{values}
+				{time}
+				title="Diagram"
+				on_rendered={handle_rendered}
+				on_failed={handle_failed}
+			/>
+		{/snippet}
+	</DiagramBlock>
 
 	<!-- Explain why the newest source is not the one on screen. -->
 	{#if failure}
@@ -135,20 +152,8 @@
 <style>
 	.stage {
 		position: relative;
-		display: grid;
-		place-items: center;
 		width: 100%;
 		height: 100%;
-		container-type: size;
-	}
-
-	.sheet {
-		width: min(100cqw, 100cqh * var(--aspect-ratio));
-		aspect-ratio: var(--aspect-ratio);
-		background: var(--color-sheet);
-		box-shadow:
-			0 1px 0 var(--color-rule),
-			0 18px 40px -22px rgb(27 29 33 / 0.45);
 	}
 
 	.failure {

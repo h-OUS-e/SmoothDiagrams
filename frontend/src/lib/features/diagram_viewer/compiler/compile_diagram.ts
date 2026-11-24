@@ -1,12 +1,11 @@
 /* Compile one diagram source into code the sandbox can run. */
 
 import { compile, parse } from 'svelte/compiler';
-import type { DiagramAnimation, DiagramParameter } from '../diagram_parameters.ts';
+import type { DiagramControls } from '../diagram_parameters.ts';
 import { read_diagram_exports } from './read_diagram_exports.ts';
 
 export type CompileOutcome =
-	| { ok: true; code: string; parameters: DiagramParameter[]; animation: DiagramAnimation | null }
-	| { ok: false; message: string };
+	({ ok: true; code: string } & DiagramControls) | { ok: false; message: string };
 
 // Name the compiler reports a diagram source under.
 export const diagram_filename = 'Diagram.svelte';
@@ -27,9 +26,9 @@ export function compile_diagram(source: string): CompileOutcome {
 	try {
 		// Read what the source exposes first, so broken source rules are reported together.
 		const root = parse(source, { modern: true, filename: diagram_filename });
-		const diagram_exports = read_diagram_exports(root);
-		if (diagram_exports.problems.length > 0) {
-			return { ok: false, message: diagram_exports.problems.join('\n') };
+		const { problems, ...diagram_controls } = read_diagram_exports(root);
+		if (problems.length > 0) {
+			return { ok: false, message: problems.join('\n') };
 		}
 
 		const result = compile(source, {
@@ -40,12 +39,7 @@ export function compile_diagram(source: string): CompileOutcome {
 			dev: false,
 			discloseVersion: false
 		});
-		return {
-			ok: true,
-			code: result.js.code,
-			parameters: diagram_exports.parameters,
-			animation: diagram_exports.animation
-		};
+		return { ok: true, code: result.js.code, ...diagram_controls };
 	} catch (error) {
 		return { ok: false, message: describe_compile_error(error) };
 	}

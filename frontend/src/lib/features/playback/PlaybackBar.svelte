@@ -1,6 +1,5 @@
 <script lang="ts">
-	import PauseIcon from '#lib/components/icons/PauseIcon.svelte';
-	import PlayIcon from '#lib/components/icons/PlayIcon.svelte';
+	import PlaybackSlider from '#lib/components/ui/PlaybackSlider.svelte';
 	import type { DiagramAnimation } from '#lib/features/diagram_viewer/diagram_parameters.ts';
 
 	type Props = {
@@ -47,29 +46,20 @@
 	});
 </script>
 
+<!-- Show the play button and the time scrubber, then the time out of the duration -->
 <div class="playback_bar">
-	<button
-		class="play"
-		type="button"
-		aria-label={is_playing ? 'Pause the animation' : 'Play the animation'}
-		onclick={toggle_playing}
-	>
-		{#if is_playing}
-			<PauseIcon size={12} />
-		{:else}
-			<PlayIcon size={12} />
-		{/if}
-	</button>
-
-	<input
-		class="scrubber"
-		type="range"
-		aria-label="Animation time"
-		min="0"
-		max={animation.duration}
-		step="0.01"
+	<PlaybackSlider
+		playing={is_playing}
 		value={time}
-		oninput={(event) => on_time_change(event.currentTarget.valueAsNumber)}
+		min={0}
+		max={animation.duration}
+		step={0.01}
+		play_label="Play the animation"
+		pause_label="Pause the animation"
+		slider_label="Animation time"
+		value_text={`${time.toFixed(1)} of ${animation.duration.toFixed(1)} seconds`}
+		on_toggle_play={toggle_playing}
+		on_input={on_time_change}
 	/>
 
 	<span class="time">{time.toFixed(1)} / {animation.duration.toFixed(1)} s</span>
@@ -77,59 +67,12 @@
 
 <style>
 	.playback_bar {
+		--playback-icon-color: var(--color-desk);
+
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
-	}
-
-	.play {
-		display: grid;
-		flex: none;
-		place-items: center;
-		width: 1.5rem;
-		height: 1.5rem;
-		padding: 0;
-		border: 1px solid var(--color-ink);
-		border-radius: 50%;
-		background: none;
 		color: var(--color-ink);
-		cursor: pointer;
-	}
-
-	.scrubber {
-		flex: 1;
-		height: 1.25rem;
-		margin: 0;
-		appearance: none;
-		background: transparent;
-		cursor: pointer;
-	}
-
-	.scrubber::-webkit-slider-runnable-track {
-		height: 2px;
-		background: var(--color-graphite);
-	}
-
-	.scrubber::-moz-range-track {
-		height: 2px;
-		background: var(--color-graphite);
-	}
-
-	.scrubber::-webkit-slider-thumb {
-		width: 0.75rem;
-		height: 0.75rem;
-		margin-top: calc(-0.375rem + 1px);
-		appearance: none;
-		border-radius: 50%;
-		background: var(--color-ink);
-	}
-
-	.scrubber::-moz-range-thumb {
-		width: 0.75rem;
-		height: 0.75rem;
-		border: 0;
-		border-radius: 50%;
-		background: var(--color-ink);
 	}
 
 	.time {

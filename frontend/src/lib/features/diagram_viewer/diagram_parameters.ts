@@ -51,5 +51,39 @@ export type DiagramAnimation = {
 	loop: boolean;
 };
 
+/* ------------------------------------------------------------------ */
+/* Driving Parameters                                                  */
+/* ------------------------------------------------------------------ */
+
+// Most Driving Parameters a diagram may declare.
+export const max_driving_parameter_count = 5;
+
+// Seconds a sweep takes from min to max when the source gives no sweep duration.
+export const default_sweep_duration = 4;
+
+export const slider_placements = ['inside', 'outside'] as const;
+
+// Place the Driving Parameter sliders on the sheet or below it.
+export type SliderPlacement = (typeof slider_placements)[number];
+
+export const default_slider_placement: SliderPlacement = 'inside';
+
+export type DrivingParameter = {
+	parameter: NumberParameter;
+	// Seconds a sweep takes from min to max, and again from max back to min.
+	sweep_duration: number;
+};
+
+/* ------------------------------------------------------------------ */
+/* Everything a diagram exposes                                        */
+/* ------------------------------------------------------------------ */
+
+export type DiagramControls = {
+	parameters: DiagramParameter[];
+	driving_parameters: DrivingParameter[];
+	slider_placement: SliderPlacement;
+	animation: DiagramAnimation | null;
+};
+
 // Name of the prop the viewer drives with the animation clock, in seconds.
 export const time_prop = 'time';

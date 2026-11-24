@@ -14,13 +14,17 @@ import {
 	type GenerationEvent,
 	type GenerationSocket
 } from '#lib/api/generation_socket.ts';
-import type {
-	DiagramAnimation,
-	DiagramParameter,
-	ParameterValue,
-	ParameterValues
+import {
+	default_slider_placement,
+	type DiagramAnimation,
+	type DiagramParameter,
+	type ParameterValue,
+	type ParameterValues,
+	type SliderPlacement
 } from '#lib/features/diagram_viewer/diagram_parameters.ts';
+import { ViewerChoices } from '#lib/features/diagram_viewer/viewer_choices.svelte.ts';
 import type { ViewerOutcome } from '#lib/features/diagram_viewer/viewer_outcome.ts';
+import { DrivingSweeps } from '#lib/features/driving_parameters/driving_sweeps.svelte.ts';
 import { UndoStack } from '#lib/state/undo_stack.svelte.ts';
 
 export type ProposedStep = {
@@ -65,10 +69,16 @@ function summarize_node(node: NodeDetail): NodeSummary {
 	};
 }
 
-// Return whether two sets of parameter values hold the same value for every parameter.
-function are_parameter_values_equal(first: ParameterValues, second: ParameterValues): boolean {
+// Return whether two sets of parameter values hold the same value for every parameter not ignored.
+function are_parameter_values_equal(
+	first: ParameterValues,
+	second: ParameterValues,
+	ignored_names: string[]
+): boolean {
 	const names = new Set([...Object.keys(first), ...Object.keys(second)]);
-	return [...names].every((name) => first[name] === second[name]);
+	return [...names]
+		.filter((name) => !ignored_names.includes(name))
+		.every((name) => first[name] === second[name]);
 }
 
 export class Workspace {
@@ -85,6 +95,11 @@ export class Workspace {
 	// Earlier and undone parameter values of the selected node, emptied when another node is selected.
 	parameter_history = new UndoStack<ParameterValues>();
 	time = $state(0);
+
+	// Placement of the Driving Parameter sliders that the shown diagram's source chose.
+	source_slider_placement: SliderPlacement = $state(default_slider_placement);
+	viewer_choices: ViewerChoices;
+	driving_sweeps: DrivingSweeps;
 
 	// Source of the diagram the viewer shows, which stays the last good one when a source fails.
 	rendered_source: string | null = $state(null);
@@ -145,7 +160,23 @@ export class Workspace {
 		this.project = project;
 		this.#on_generation_ended = on_generation_ended;
 		this.piece = piece;
+
+		// Let sweeps move the parameter values, and play on their own only in Parametric View.
+		this.viewer_choices = new ViewerChoices(project.id);
+		this.driving_sweeps = new DrivingSweeps({
+			read_value: (name) => this.parameter_values[name],
+			write_value: (name, value) => {
+				this.parameter_values[name] = value;
+			},
+			is_autoplay_allowed: () => this.viewer_choices.view === 'parametric'
+		});
+
 		this.#show_node(node);
+	}
+
+	// Return where the viewer puts the Driving Parameter sliders, the director's switch winning over the source.
+	get slider_placement(): SliderPlacement {
+		return this.viewer_choices.slider_placement ?? this.source_slider_placement;
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -194,12 +225,14 @@ export class Workspace {
 	/* Viewer and controls                                                 */
 	/* ------------------------------------------------------------------ */
 
-	// Take the exposed parameters and animation of the diagram that just rendered.
+	// Take the exposed parameters, Driving Parameters, and animation of the diagram that just rendered.
 	handle_viewer_outcome = (outcome: ViewerOutcome) => {
 		if (!outcome.ok) return;
 
 		this.rendered_source = outcome.source;
 		this.parameters = outcome.parameters;
+		this.driving_sweeps.set_driving_parameters(outcome.driving_parameters);
+		this.source_slider_placement = outcome.slider_placement;
 		this.animation = outcome.animation;
 		this.time = outcome.animation ? Math.min(this.time, outcome.animation.duration) : 0;
 	};
@@ -215,13 +248,23 @@ export class Workspace {
 		this.#schedule_parameter_save();
 	}
 
+	// Pause the sweep of the Driving Parameter the director drags, and change its value.
+	set_driving_parameter_value(name: string, value: number) {
+		this.driving_sweeps.pause(name);
+		this.set_parameter_value(name, value);
+	}
+
 	// Record the change in progress as one step of undo, unless it left the values as they were.
 	end_parameter_change() {
 		const values_before_change = this.#values_before_change;
 		if (!values_before_change) return;
 		this.#values_before_change = null;
 
-		if (are_parameter_values_equal(values_before_change, this.parameter_values)) return;
+		// Ignore the values playing sweeps moved, since a sweep is never a change to undo.
+		const swept_names = this.driving_sweeps.playing_names;
+		if (are_parameter_values_equal(values_before_change, this.parameter_values, swept_names)) {
+			return;
+		}
 		this.parameter_history.record(values_before_change);
 	}
 
@@ -475,6 +518,9 @@ export class Workspace {
 		this.parameter_history.clear();
 		this.#values_before_change = null;
 		this.parameters = [];
+		this.driving_sweeps.reset();
+		this.source_slider_placement = default_slider_placement;
+		this.viewer_choices.slider_placement = null;
 		this.animation = null;
 		this.time = 0;
 		this.rendered_source = null;
@@ -483,8 +529,17 @@ export class Workspace {
 	// Show other parameter values on the selected node and store them shortly after.
 	#replace_parameter_values(parameter_values: ParameterValues) {
 		if (!this.node) return;
+
 		// Copy the values, so later changes never reach the state kept in the undo stack.
-		this.parameter_values = { ...parameter_values };
+		const next_values = { ...parameter_values };
+
+		// Keep the values playing sweeps reached, so an undo never jumps a sweep backward.
+		for (const name of this.driving_sweeps.playing_names) {
+			const swept_value = this.parameter_values[name];
+			if (swept_value !== undefined) next_values[name] = swept_value;
+		}
+
+		this.parameter_values = next_values;
 		this.#schedule_parameter_save();
 	}
 

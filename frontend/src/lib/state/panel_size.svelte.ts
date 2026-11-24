@@ -1,7 +1,9 @@
 /* Size of a resizable panel, kept in this browser so a reload keeps it. */
 
-// Prefix of the storage keys, so they cannot collide with another app on the same host.
-const storage_prefix = 'smooth-diagrams:panel-size:';
+import { read_stored_text, write_stored_text } from './browser_storage.ts';
+
+// Prefix of the storage keys of panel sizes.
+const storage_prefix = 'panel-size:';
 
 export class PanelSize {
 	readonly default_size: number;
@@ -34,7 +36,7 @@ export class PanelSize {
 	// Change the size within its bounds and store it for the next visit.
 	set size(size: number) {
 		this.#size = this.#clamp(size);
-		write_stored_number(this.#storage_key, this.#size);
+		write_stored_text(this.#storage_key, String(this.#size));
 	}
 
 	// Return the size moved inside the bounds, which also discards a stored value from older bounds.
@@ -43,22 +45,9 @@ export class PanelSize {
 	}
 }
 
-// Return the number stored under a key, or null when there is none or storage is blocked.
+// Return the number stored under a key, or null when there is none.
 function read_stored_number(key: string): number | null {
-	try {
-		const stored = localStorage.getItem(key);
-		const value = stored === null ? NaN : Number(stored);
-		return Number.isFinite(value) ? value : null;
-	} catch {
-		return null;
-	}
-}
-
-// Store a number under a key, and skip it silently when storage is blocked.
-function write_stored_number(key: string, value: number) {
-	try {
-		localStorage.setItem(key, String(value));
-	} catch {
-		// Keep the size for this visit only; a private window can refuse storage.
-	}
+	const stored = read_stored_text(key);
+	const value = stored === null ? NaN : Number(stored);
+	return Number.isFinite(value) ? value : null;
 }
