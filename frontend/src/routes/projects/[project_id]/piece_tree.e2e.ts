@@ -70,7 +70,7 @@ test.beforeEach(async ({ page }) => {
 	await page.goto(`/projects/${project.id}`);
 });
 
-test('names steps by node letter and step number, and draws forked steps larger', async ({
+test('names steps by node letter and step number, and drops a fork from an earlier step', async ({
 	page
 }) => {
 	const tree = page.getByRole('region', { name: 'Steps of this piece' });
@@ -78,17 +78,17 @@ test('names steps by node letter and step number, and draws forked steps larger'
 		await expect(tree.getByRole('button', { name: `Step ${name}`, exact: true })).toBeVisible();
 	}
 
-	// A2 and A3 are forked from, so they are larger than A1.
+	// Every step is the same size, forked from or not.
 	const a1 = await read_box(tree.getByRole('button', { name: 'Step A1', exact: true }));
 	const a2 = await read_box(tree.getByRole('button', { name: 'Step A2', exact: true }));
 	const a3 = await read_box(tree.getByRole('button', { name: 'Step A3', exact: true }));
-	expect(a2.width).toBeGreaterThan(a1.width);
-	expect(a3.width).toBeGreaterThan(a1.width);
+	expect(a2.width).toBe(a1.width);
+	expect(a3.height).toBe(a1.height);
 
 	// C continues A's row from its last step, and B drops to a row under A2.
 	const b1 = await read_box(tree.getByRole('button', { name: 'Step B1', exact: true }));
 	const c1 = await read_box(tree.getByRole('button', { name: 'Step C1', exact: true }));
-	expect(c1.y + c1.height / 2).toBeCloseTo(a1.y + a1.height / 2, 0);
+	expect(c1.y).toBe(a1.y);
 	expect(c1.x).toBeGreaterThan(a3.x + a3.width);
 	expect(b1.y).toBeGreaterThan(a2.y + a2.height);
 	expect(b1.x).toBeGreaterThan(a2.x);

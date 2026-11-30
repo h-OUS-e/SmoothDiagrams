@@ -110,7 +110,7 @@
 				{/each}
 			</svg>
 
-			<!-- Show every step of every node as a frame, larger where another node forks from it. -->
+			<!-- Show every step of every node as a frame. -->
 			{#each layout.frames as frame (frame_key(frame))}
 				<div
 					class={[

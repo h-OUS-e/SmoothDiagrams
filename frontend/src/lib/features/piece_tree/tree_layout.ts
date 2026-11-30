@@ -3,17 +3,15 @@
 import type { NodeSummary, StepSummary } from '#lib/api/api_types.ts';
 import { letter_nodes, number_steps, step_label } from './step_labels.ts';
 
-// Size of a step frame, and of a frame another node forks from, in pixels.
+// Size of every frame, in pixels.
 const frame_width = 56;
 const frame_height = 42;
-const fork_frame_width = 88;
-const fork_frame_height = 66;
 
 // Space between frames of one node, along a link, and between rows, in pixels.
 const frame_gap = 4;
 const link_length = 20;
 const row_gap = 14;
-const row_pitch = fork_frame_height + row_gap;
+const row_pitch = frame_height + row_gap;
 
 // What a frame shows: a step, an uploaded image, a node with nothing drawn, or the step being drawn.
 export type TreeFrameKind = 'step' | 'image' | 'empty' | 'drawing';
@@ -26,8 +24,6 @@ export type TreeFrame = {
 	node_letter: string;
 	// Name such as "B2", or the node's letter for a frame that is not a step; null for a rejected step.
 	label: string | null;
-	// Whether another node forks from the frame, which draws it larger.
-	is_fork: boolean;
 	is_node_start: boolean;
 	is_node_end: boolean;
 	x: number;
@@ -49,7 +45,7 @@ export type TreeLayout = {
 	height: number;
 };
 
-type UnplacedFrame = Omit<TreeFrame, 'x' | 'y' | 'is_node_start' | 'is_node_end'>;
+type UnplacedFrame = Pick<TreeFrame, 'node' | 'kind' | 'step' | 'node_letter' | 'label'>;
 
 /**
  * Lay out a piece's nodes as runs of frames, one frame per step.
@@ -79,11 +75,6 @@ export function layout_tree(nodes: NodeSummary[], drawing_node_id: string | null
 		children_by_parent.set(parent_id, [...(children_by_parent.get(parent_id) ?? []), node]);
 	}
 
-	// Collect the steps other nodes fork from, which are drawn larger.
-	const fork_step_ids = new Set(
-		nodes.flatMap((node) => (node.parent_step_id === null ? [] : [node.parent_step_id]))
-	);
-
 	const frames: TreeFrame[] = [];
 	const links: TreeLink[] = [];
 	let next_row = 0;
@@ -91,44 +82,33 @@ export function layout_tree(nodes: NodeSummary[], drawing_node_id: string | null
 	// Return the frames of a node in the order they were drawn, before they are placed.
 	function list_frames(node: NodeSummary): UnplacedFrame[] {
 		const letter = letters.get(node.id) ?? '';
-		const has_children = (children_by_parent.get(node.id)?.length ?? 0) > 0;
-		const node_frame = (kind: TreeFrameKind, label: string | null, is_fork: boolean) => ({
+		const node_frame = (kind: TreeFrameKind, label: string | null): UnplacedFrame => ({
 			node,
 			kind,
 			step: null,
 			node_letter: letter,
-			label,
-			is_fork,
-			width: is_fork ? fork_frame_width : frame_width,
-			height: is_fork ? fork_frame_height : frame_height
+			label
 		});
 
 		// Show an uploaded node as its image, which children fork from as a whole.
-		if (node.kind === 'uploaded') return [node_frame('image', letter, has_children)];
+		if (node.kind === 'uploaded') return [node_frame('image', letter)];
 
 		// Show every step, rejected ones included, numbering only the kept ones.
 		const step_numbers = number_steps(node.steps);
 		const node_frames: UnplacedFrame[] = node.steps.map((step, index) => {
 			const step_number = step_numbers[index];
-			const is_fork = fork_step_ids.has(step.id);
-			return {
-				...node_frame(
-					'step',
-					step_number === null ? null : step_label(letter, step_number),
-					is_fork
-				),
-				step
-			};
+			const label = step_number === null ? null : step_label(letter, step_number);
+			return { ...node_frame('step', label), step };
 		});
 
 		// Add the frame of the step being drawn, named after the next kept step.
 		if (node.id === drawing_node_id) {
 			const kept_count = step_numbers.filter((step_number) => step_number !== null).length;
-			node_frames.push(node_frame('drawing', step_label(letter, kept_count + 1), false));
+			node_frames.push(node_frame('drawing', step_label(letter, kept_count + 1)));
 		}
 
 		// Keep a node without steps visible, so it can still be selected.
-		if (node_frames.length === 0) node_frames.push(node_frame('empty', letter, has_children));
+		if (node_frames.length === 0) node_frames.push(node_frame('empty', letter));
 		return node_frames;
 	}
 
@@ -141,22 +121,19 @@ export function layout_tree(nodes: NodeSummary[], drawing_node_id: string | null
 	// Place a node's frames on a row, then its children beside or below the frames they fork from.
 	function place(node: NodeSummary, start_x: number, row: number) {
 		const row_top = row * row_pitch;
-		const row_middle = row_top + fork_frame_height / 2;
+		const row_middle = row_top + frame_height / 2;
 
-		// Lay the frames side by side, centered on the row.
+		// Lay the frames side by side.
 		const unplaced_frames = list_frames(node);
-		let x = start_x;
-		const node_frames = unplaced_frames.map((frame, index) => {
-			const placed: TreeFrame = {
-				...frame,
-				is_node_start: index === 0,
-				is_node_end: index === unplaced_frames.length - 1,
-				x,
-				y: row_middle - frame.height / 2
-			};
-			x += frame.width + frame_gap;
-			return placed;
-		});
+		const node_frames = unplaced_frames.map((frame, index) => ({
+			...frame,
+			is_node_start: index === 0,
+			is_node_end: index === unplaced_frames.length - 1,
+			x: start_x + index * (frame_width + frame_gap),
+			y: row_top,
+			width: frame_width,
+			height: frame_height
+		}));
 		frames.push(...node_frames);
 
 		// Order the children by the frame they fork from, latest first; the sort keeps creation order on ties.
@@ -181,7 +158,7 @@ export function layout_tree(nodes: NodeSummary[], drawing_node_id: string | null
 				const fork_middle = fork_frame.x + fork_frame.width / 2;
 				const fork_bottom = fork_frame.y + fork_frame.height;
 				const child_x = fork_middle + link_length;
-				const child_middle = child_row * row_pitch + fork_frame_height / 2;
+				const child_middle = child_row * row_pitch + frame_height / 2;
 				links.push({
 					child_node_id: child.id,
 					path: `M${fork_middle} ${fork_bottom}V${child_middle}H${child_x}`
