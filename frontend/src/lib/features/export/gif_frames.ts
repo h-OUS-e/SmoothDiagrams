@@ -21,7 +21,9 @@ const palette_size = 256;
 // A GIF stores how long each frame stays on screen in hundredths of a second.
 const hundredths_per_second = 100;
 const milliseconds_per_hundredth = 10;
-const milliseconds_per_second = 1000;
+
+// Largest share of its duration a sweep may be retimed by before a longer GIF is tried.
+const retiming_tolerance = 0.2;
 
 // Value of the encoder's repeat option that plays the animation again without end.
 const repeat_without_end = 0;
@@ -35,66 +37,88 @@ export type GifFrame = {
 	delay: number;
 };
 
-export type GifPlan = { ok: true; frames: GifFrame[] } | { ok: false; message: string };
+export type GifPlan =
+	// Whether a sweep runs faster or slower than on screen, so the GIF repeats without a jump.
+	{ ok: true; frames: GifFrame[]; has_retimed_sweeps: boolean } | { ok: false; message: string };
 
 /* ------------------------------------------------------------------ */
 /* Frames                                                              */
 /* ------------------------------------------------------------------ */
 
-// Return the greatest whole number that divides two whole numbers.
-function greatest_common_divisor(first: number, second: number): number {
-	return second === 0 ? first : greatest_common_divisor(second, first % second);
+// Return the seconds a sweep takes to go from its minimum to its maximum and back.
+function read_cycle_duration(driving_parameter: DrivingParameter): number {
+	return 2 * driving_parameter.sweep_duration;
 }
 
-// Return the smallest whole number that two whole numbers both divide.
-function least_common_multiple(first: number, second: number): number {
-	return (first / greatest_common_divisor(first, second)) * second;
+// Return the seconds one way of a sweep takes when it goes back and forth whole times in a GIF.
+function retime_sweep(driving_parameter: DrivingParameter, gif_duration: number): number {
+	const cycle_duration = read_cycle_duration(driving_parameter);
+	const cycle_count = Math.max(1, Math.round(gif_duration / cycle_duration));
+	return gif_duration / cycle_count / 2;
 }
 
-// Return seconds as a whole number of milliseconds, and never as none.
-function to_milliseconds(seconds: number): number {
-	return Math.max(1, Math.round(seconds * milliseconds_per_second));
+// Return the largest share of its duration any sweep is retimed by to fit a GIF.
+function read_retiming(swept_parameters: DrivingParameter[], gif_duration: number): number {
+	const retimings = swept_parameters.map((driving_parameter) => {
+		const { sweep_duration } = driving_parameter;
+		return (
+			Math.abs(retime_sweep(driving_parameter, gif_duration) - sweep_duration) / sweep_duration
+		);
+	});
+	return Math.max(0, ...retimings);
 }
 
 /**
- * Return the seconds a GIF plays before it repeats, or null when nothing in the diagram moves.
+ * Return the durations a GIF of a diagram could have, shortest first.
  *
- * A looping animation and every sweep come back to where they started, so the GIF lasts
- * until all of them do at once and repeats without a jump. An animation that plays once is
- * given the time to reach its end, and then holds it.
+ * A looping animation keeps its own pace, so the GIF plays it whole times. Without one,
+ * the GIF plays whole cycles of one of the sweeps. An animation that plays once is given
+ * the time to reach its end.
  *
  * Args:
  *   animation: The animation of the diagram, or null when it has none.
  *   swept_parameters: The Driving Parameters whose sweep the GIF plays.
  *
  * Returns:
- *   The duration in seconds, with whether the motion ends where it started.
+ *   Every duration in seconds that fits the limit, or none when the motion is too long.
  */
-function read_gif_duration(
+function list_gif_durations(
 	animation: DiagramAnimation | null,
 	swept_parameters: DrivingParameter[]
-): { duration: number; is_cycle: boolean } | null {
-	// Collect how long each motion takes to come back to where it started.
-	const cycle_durations = swept_parameters.map((driving_parameter) =>
-		to_milliseconds(2 * driving_parameter.sweep_duration)
-	);
-	if (animation?.loop) cycle_durations.push(to_milliseconds(animation.duration));
+): number[] {
+	const cycle_durations = animation?.loop
+		? [animation.duration]
+		: swept_parameters.map(read_cycle_duration);
 	const once_duration = animation !== null && !animation.loop ? animation.duration : 0;
 
-	// Play an animation on its own from its start to its end.
-	if (cycle_durations.length === 0) {
-		return once_duration > 0 ? { duration: once_duration, is_cycle: false } : null;
-	}
+	// List the whole repeats of every cycle, never more than one for each frame of the longest GIF.
+	const repeat_limit = gif_duration_limit * gif_frame_rate;
+	const durations = cycle_durations.flatMap((cycle_duration) => {
+		const repeat_count = Math.min(Math.floor(gif_duration_limit / cycle_duration), repeat_limit);
+		return Array.from({ length: repeat_count }, (_, index) => (index + 1) * cycle_duration);
+	});
 
-	// Repeat the shared cycle until an animation that plays once has reached its end.
-	const cycle_duration = cycle_durations.reduce(least_common_multiple) / milliseconds_per_second;
-	const cycle_count = Math.max(1, Math.ceil(once_duration / cycle_duration));
-	return { duration: cycle_duration * cycle_count, is_cycle: true };
+	// Offer the animation's own duration too, and drop what would cut it short.
+	if (once_duration > 0 && once_duration <= gif_duration_limit) durations.push(once_duration);
+	return durations
+		.filter((duration) => duration >= once_duration)
+		.sort((first, second) => first - second);
+}
+
+// Return the shortest duration that barely retimes the sweeps, or else the one that retimes them least.
+function choose_gif_duration(durations: number[], swept_parameters: DrivingParameter[]): number {
+	const retimings = durations.map((duration) => read_retiming(swept_parameters, duration));
+	const fitting_index = retimings.findIndex((retiming) => retiming <= retiming_tolerance);
+	return durations[
+		fitting_index === -1 ? retimings.indexOf(Math.min(...retimings)) : fitting_index
+	];
 }
 
 /**
  * Plan the frames that play a diagram's animation and sweeps as a GIF.
  *
+ * The GIF repeats without a jump: it plays a looping animation whole times, and each sweep
+ * goes back and forth whole times, a little faster or slower than on screen when it must.
  * The frames are spread evenly over the duration, as near to the frame rate as fits. Motion
  * that ends where it started leaves out the frame at its end, which is its first frame again.
  *
@@ -109,26 +133,36 @@ export function plan_gif(
 	animation: DiagramAnimation | null,
 	swept_parameters: DrivingParameter[]
 ): GifPlan {
-	const gif_duration = read_gif_duration(animation, swept_parameters);
-	if (gif_duration === null) {
+	if (animation === null && swept_parameters.length === 0) {
 		return {
 			ok: false,
 			message:
 				'A GIF plays the animation and the playing sweeps of a diagram, and this one has neither.'
 		};
 	}
-	const { duration, is_cycle } = gif_duration;
-	if (duration > gif_duration_limit) {
-		const way_out = swept_parameters.length > 0 ? ' Pause a sweep to leave it out.' : '';
+
+	// Refuse motion that cannot fit the limit however the sweeps are retimed.
+	const durations = list_gif_durations(animation, swept_parameters);
+	if (durations.length === 0) {
+		const reason =
+			animation === null
+				? 'every playing sweep takes longer'
+				: `this animation runs for ${Number(animation.duration.toFixed(1))}`;
 		return {
 			ok: false,
-			message: `A GIF can play at most ${gif_duration_limit} seconds, and this diagram needs ${Number(duration.toFixed(1))} to play through.${way_out}`
+			message: `A GIF can play at most ${gif_duration_limit} seconds, and ${reason}.`
 		};
 	}
+	const duration = choose_gif_duration(durations, swept_parameters);
+	const retimed_parameters = swept_parameters.map((driving_parameter) => ({
+		...driving_parameter,
+		sweep_duration: retime_sweep(driving_parameter, duration)
+	}));
 
 	// Split the duration into equal steps, one frame apart.
 	const step_count = Math.max(1, Math.round(duration * gif_frame_rate));
 	const step_duration = duration / step_count;
+	const is_cycle = animation === null || animation.loop || swept_parameters.length > 0;
 	const frame_count = is_cycle ? step_count : step_count + 1;
 
 	// Return where the animation clock stands after some seconds of the GIF.
@@ -145,7 +179,7 @@ export function plan_gif(
 		return {
 			time: read_time(elapsed),
 			swept_values: Object.fromEntries(
-				swept_parameters.map((driving_parameter) => [
+				retimed_parameters.map((driving_parameter) => [
 					driving_parameter.parameter.name,
 					sweep_value(driving_parameter, elapsed)
 				])
@@ -153,7 +187,10 @@ export function plan_gif(
 			delay: read_start(frame_index + 1) - read_start(frame_index)
 		};
 	});
-	return { ok: true, frames };
+
+	// Count a sweep as retimed only when the change is more than rounding.
+	const has_retimed_sweeps = read_retiming(swept_parameters, duration) > 1e-9;
+	return { ok: true, frames, has_retimed_sweeps };
 }
 
 /* ------------------------------------------------------------------ */

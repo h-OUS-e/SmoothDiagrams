@@ -14,6 +14,7 @@
 		build_file_name,
 		scale_height,
 		type ExportProgress,
+		type ExportRun,
 		type ExportSettings
 	} from './export_files.ts';
 	import { export_formats, format_details } from './export_formats.ts';
@@ -32,11 +33,8 @@
 		default_name: string;
 		// Exports of the selected node, oldest first.
 		exports: ExportDetail[];
-		// Make the file, save it, and remember the export; rejects when the file cannot be made.
-		on_export: (
-			settings: ExportSettings,
-			on_progress: (progress: ExportProgress) => void
-		) => Promise<void>;
+		// Make the file, save it, and remember the export; rejects when it fails or is cancelled.
+		on_export: (settings: ExportSettings, run: ExportRun) => Promise<void>;
 	};
 
 	let {
@@ -72,7 +70,9 @@
 	});
 
 	let format = $state<ExportFormat>('png');
-	let is_exporting = $state(false);
+	// Cancels the export being made, or null while none is.
+	let export_controller = $state.raw<AbortController | null>(null);
+	let is_exporting = $derived(export_controller !== null);
 	let progress = $state<ExportProgress | null>(null);
 	let error_message = $state<string | null>(null);
 
@@ -120,17 +120,24 @@
 		return `${label}, ${node_export.pixel_width} by ${node_export.pixel_height}`;
 	}
 
-	// Export with the settings on screen and show why when the file cannot be made.
+	// Export with the settings on screen until done or cancelled, and show why when it fails.
 	async function export_diagram() {
-		is_exporting = true;
+		const controller = new AbortController();
+		export_controller = controller;
 		progress = null;
 		error_message = null;
 		try {
-			await on_export({ format, name, pixel_width }, (next_progress) => (progress = next_progress));
+			await on_export(
+				{ format, name, pixel_width },
+				{ on_progress: (next_progress) => (progress = next_progress), signal: controller.signal }
+			);
 		} catch (error) {
-			error_message = error instanceof Error ? error.message : String(error);
+			// Show no problem for an export the director cancelled.
+			if (!controller.signal.aborted) {
+				error_message = error instanceof Error ? error.message : String(error);
+			}
 		} finally {
-			is_exporting = false;
+			export_controller = null;
 			progress = null;
 		}
 	}
@@ -176,10 +183,21 @@
 					<p class="summary">
 						Saves {[build_file_name(name, format), ...file_details].join(', ')}.
 					</p>
+					{#if format === 'gif' && gif_plan.ok && gif_plan.has_retimed_sweeps}
+						<p class="note">
+							Sweeps run a little faster or slower than on screen, so the GIF repeats without a
+							jump.
+						</p>
+					{/if}
 				{/if}
-				<Button variant="primary" disabled={is_exporting || has_problem} onclick={export_diagram}>
-					{is_exporting ? 'Exporting' : 'Export'}
-				</Button>
+				<div class="buttons">
+					<Button variant="primary" disabled={is_exporting || has_problem} onclick={export_diagram}>
+						{is_exporting ? 'Exporting' : 'Export'}
+					</Button>
+					{#if export_controller}
+						<Button onclick={() => export_controller?.abort()}>Cancel</Button>
+					{/if}
+				</div>
 				{#if progress}
 					<p class="note" role="status">
 						Drew {progress.drawn_frame_count} of {progress.frame_count} frames.
@@ -232,6 +250,15 @@
 	.action {
 		display: grid;
 		gap: 0.5rem;
+	}
+
+	/* Let the export button take the width the cancel button leaves. */
+	.buttons {
+		display: grid;
+		grid-template-columns: 1fr;
+		grid-auto-flow: column;
+		grid-auto-columns: auto;
+		gap: 0.375rem;
 	}
 
 	.note {

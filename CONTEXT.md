@@ -300,13 +300,16 @@ starts, so a paused Sweep, or any Sweep in Static View, holds its value. The vie
 draws each frame with its own time and swept values and puts the current props back
 in the same task, so the diagram on screen never moves while frames are drawn.
 
-The GIF lasts until a looping animation and every Sweep are back where they started
-at once (a Sweep takes twice its sweep duration), so it repeats without a jump. An
-animation that plays once gets the time to reach its end. Motion that needs more
-than 30 seconds is refused instead of cut, and the director can pause a Sweep to
-leave it out. Each Sweep starts from its minimum, not from where it is on screen,
-so the Export's record (parameter values, swept parameter names, animation time 0)
-is enough to make the same file again.
+The GIF always repeats without a jump. It plays a looping animation whole times at
+its own pace, and each Sweep goes back and forth whole times. Sweeps rarely line up
+(two that take 4.5 and 10 seconds each way only meet after 180), so a Sweep is
+retimed to fit: the GIF takes the shortest duration that changes no Sweep by more
+than a fifth, or else the one that changes them least. The first version refused
+motion that did not line up within 30 seconds, which refused ordinary diagrams. An
+animation that plays once gets the time to reach its end. Only an animation, or
+every Sweep, longer than 30 seconds is still refused. Each Sweep starts from its
+minimum, not from where it is on screen, so the Export's record (parameter values,
+swept parameter names, animation time 0) is enough to make the same file again.
 
 The owner fixed the frame rate at 24 on 2026-12-08, so it is a constant and not
 stored on the Export; store it if it ever becomes a setting. A GIF keeps a frame's

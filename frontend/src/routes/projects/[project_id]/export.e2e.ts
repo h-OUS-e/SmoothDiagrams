@@ -68,12 +68,20 @@ async function export_and_wait(page: Page): Promise<{ download: Download; sent: 
 	return { download, sent: (await export_request).postDataJSON() as ExportInput };
 }
 
-// Show a diagram that has a sweeping Driving Parameter and no animation in place of the sample.
-async function show_driving_diagram(page: Page) {
-	await mock_piece_with_node(page, build_finished_node(driving_diagram_source));
+// The driving diagram with a second sweep that never lines up with the first within a GIF.
+const uneven_sweeps_source = driving_diagram_source.replace(
+	"[{ name: 'spacing', sweep_duration: 1 }]",
+	"[{ name: 'spacing', sweep_duration: 1 }, { name: 'ring_count', sweep_duration: 1.05 }]"
+);
+
+// Show a diagram that has sweeping Driving Parameters and no animation in place of the sample.
+async function show_driving_diagram(page: Page, source = driving_diagram_source) {
+	await mock_piece_with_node(page, build_finished_node(source));
 	await page.reload();
+
+	// Wait for any ring, since a sweep of the ring count changes how many there are.
 	const diagram = page.frameLocator('iframe[title="Diagram"]').first();
-	await expect(diagram.locator('circle')).toHaveCount(3);
+	await expect(diagram.locator('circle').first()).toBeAttached();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -206,6 +214,50 @@ test('plays the sweep of a Driving Parameter in a GIF', async ({ page }) => {
 	expect(delays).toHaveLength(48);
 	expect(delays.reduce((total, delay) => total + delay, 0)).toBe(200);
 	expect(sent).toMatchObject({ format: 'gif', swept_parameter_names: ['spacing'] });
+});
+
+test('retimes sweeps that never line up, so the GIF still repeats without a jump', async ({
+	page
+}) => {
+	await show_driving_diagram(page, uneven_sweeps_source);
+	await page.getByRole('tab', { name: 'Export' }).click();
+	await page.getByLabel('Format').selectOption('gif');
+	await page.getByLabel('Width in pixels').fill('200');
+
+	// The GIF lasts one cycle of the first sweep, and the second one is fitted to it.
+	await expect(page.getByText('Saves piece_1.gif, 200 by 150 pixels, 48 frames.')).toBeVisible();
+	await expect(page.getByText('Sweeps run a little faster or slower than on screen')).toBeVisible();
+
+	const { download, sent } = await export_and_wait(page);
+	expect(read_gif_frame_delays(await readFile(await download.path()))).toHaveLength(48);
+	expect(sent).toMatchObject({ swept_parameter_names: ['spacing', 'ring_count'] });
+});
+
+test('cancels a GIF while its frames are drawn, saving and remembering nothing', async ({
+	page
+}) => {
+	const export_requests: string[] = [];
+	const downloads: Download[] = [];
+	page.on('request', (request) => {
+		if (request.url().endsWith('/exports')) export_requests.push(request.url());
+	});
+	page.on('download', (download) => downloads.push(download));
+
+	// Ask for frames large enough that the export is still running when it is cancelled.
+	await page.getByRole('tab', { name: 'Export' }).click();
+	await page.getByLabel('Format').selectOption('gif');
+	await page.getByLabel('Width in pixels').fill('2000');
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	await expect(page.getByText(/Drew \d+ of 96 frames/)).toBeVisible();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+
+	// The panel is ready for another export and reports no problem.
+	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+	await expect(page.getByText(/Drew \d+ of 96 frames/)).toHaveCount(0);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(downloads).toHaveLength(0);
+	expect(export_requests).toHaveLength(0);
 });
 
 test('refuses a GIF of a diagram in which nothing moves', async ({ page }) => {

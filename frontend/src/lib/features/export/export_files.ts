@@ -29,20 +29,27 @@ export type ExportProgress = {
 	frame_count: number;
 };
 
-export type ExportRequest = ExportSettings & {
-	source: string;
-	values: ParameterValues;
-	// Animation of the diagram on screen, or null when it has none.
-	animation: DiagramAnimation | null;
-	// Driving Parameters whose sweep is playing, which a GIF plays too.
-	swept_parameters: DrivingParameter[];
-	// Return the markup of the diagram as the viewer shows it right now.
-	capture: () => Promise<string | null>;
-	// Return the markup of the diagram at other values and another time, or null once it is gone.
-	capture_at: (values: ParameterValues, time: number) => Promise<string | null>;
+// What the director follows a running export with.
+export type ExportRun = {
 	// Hear about every drawn frame of a GIF.
 	on_progress: (progress: ExportProgress) => void;
+	// Aborts once the director cancels the export.
+	signal: AbortSignal;
 };
+
+export type ExportRequest = ExportSettings &
+	ExportRun & {
+		source: string;
+		values: ParameterValues;
+		// Animation of the diagram on screen, or null when it has none.
+		animation: DiagramAnimation | null;
+		// Driving Parameters whose sweep is playing, which a GIF plays too.
+		swept_parameters: DrivingParameter[];
+		// Return the markup of the diagram as the viewer shows it right now.
+		capture: () => Promise<string | null>;
+		// Return the markup of the diagram at other values and another time, or null once it is gone.
+		capture_at: (values: ParameterValues, time: number) => Promise<string | null>;
+	};
 
 export type ExportFile = {
 	blob: Blob;
@@ -197,14 +204,17 @@ async function draw_image(
  * Throws:
  *   Error: Nothing in the diagram moves or it moves for too long, it left the screen
  *     before every frame was drawn, or the browser could not draw a frame.
+ *   DOMException: The director cancelled the export.
  */
 async function draw_gif(request: ExportRequest): Promise<Pick<ExportFile, 'blob' | 'pixel_size'>> {
 	const plan = plan_gif(request.animation, request.swept_parameters);
 	if (!plan.ok) throw new Error(plan.message);
 
-	// Return the markup of one frame, or null once the diagram is gone.
-	const capture_frame = (frame: GifFrame) =>
-		request.capture_at({ ...request.values, ...frame.swept_values }, frame.time);
+	// Return the markup of one frame, or null once the diagram is gone; stop when cancelled.
+	const capture_frame = (frame: GifFrame) => {
+		request.signal.throwIfAborted();
+		return request.capture_at({ ...request.values, ...frame.swept_values }, frame.time);
+	};
 
 	// Size every frame from the first one, which is the diagram at the start of its animation.
 	const [first_frame, ...later_frames] = plan.frames;

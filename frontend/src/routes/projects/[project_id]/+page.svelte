@@ -27,7 +27,7 @@
 	import {
 		build_export_file,
 		download_file,
-		type ExportProgress,
+		type ExportRun,
 		type ExportSettings
 	} from '#lib/features/export/export_files.ts';
 	import ExportPanel from '#lib/features/export/ExportPanel.svelte';
@@ -122,11 +122,8 @@
 		return true;
 	}
 
-	// Make the file of an export from the step on screen, save it, and remember the export.
-	async function export_diagram(
-		settings: ExportSettings,
-		on_progress: (progress: ExportProgress) => void
-	) {
+	// Make the file of an export from the step on screen, save it, and remember it unless cancelled.
+	async function export_diagram(settings: ExportSettings, run: ExportRun) {
 		const step = workspace.selected_step;
 		if (!step) return;
 
@@ -139,14 +136,14 @@
 		const is_step_shown = () => workspace.can_export && workspace.selected_step?.id === step.id;
 		const file = await build_export_file({
 			...settings,
+			...run,
 			source: step.source,
 			values: parameter_values,
 			animation: workspace.animation,
 			swept_parameters,
 			capture: () => viewer?.capture() ?? Promise.resolve(null),
 			capture_at: (values: ParameterValues, time: number) =>
-				(is_step_shown() ? viewer?.capture_at(values, time) : null) ?? Promise.resolve(null),
-			on_progress
+				(is_step_shown() ? viewer?.capture_at(values, time) : null) ?? Promise.resolve(null)
 		});
 		download_file(file);
 
