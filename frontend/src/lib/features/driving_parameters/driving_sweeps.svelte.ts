@@ -33,11 +33,16 @@ export class DrivingSweeps {
 	#reduced_motion = new MediaQuery('(prefers-reduced-motion: reduce)', false);
 	#target: SweepTarget;
 
+	// Driving Parameters whose sweep is playing.
+	playing: DrivingParameter[] = $derived(
+		this.driving_parameters.filter(
+			(driving_parameter) => !this.is_paused(driving_parameter.parameter.name)
+		)
+	);
+
 	// Names of the Driving Parameters whose sweep is playing.
 	playing_names: string[] = $derived(
-		this.driving_parameters
-			.map((driving_parameter) => driving_parameter.parameter.name)
-			.filter((name) => !this.is_paused(name))
+		this.playing.map((driving_parameter) => driving_parameter.parameter.name)
 	);
 
 	constructor(target: SweepTarget) {
@@ -83,10 +88,7 @@ export class DrivingSweeps {
 	// Move every playing sweep on each animation frame, and return the function that stops them.
 	run_frames(): (() => void) | undefined {
 		// Read the playing sweeps here, so an effect that calls this restarts when they change.
-		const playing_names = this.playing_names;
-		const playing = this.driving_parameters.filter((driving_parameter) =>
-			playing_names.includes(driving_parameter.parameter.name)
-		);
+		const playing = this.playing;
 		if (playing.length === 0) return;
 
 		// Advance every playing sweep by the time since the previous frame.

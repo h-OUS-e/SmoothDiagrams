@@ -1,6 +1,6 @@
 /* Result of the viewer trying to show one diagram source. */
 
-import type { DiagramControls } from './diagram_parameters.ts';
+import type { DiagramControls, ParameterValues } from './diagram_parameters.ts';
 import type { RenderFailureStage } from './sandbox/sandbox_messages.ts';
 
 export type ViewerFailureStage = 'compile' | RenderFailureStage;
@@ -13,6 +13,8 @@ export type ViewerOutcome =
 export type ViewerExports = {
 	// Return the markup of the diagram as it looks right now, or null when none is shown.
 	capture: () => Promise<string | null>;
+	// Return the markup of the diagram at other values and another time, leaving the screen as it is.
+	capture_at: (values: ParameterValues, time: number) => Promise<string | null>;
 };
 
 export type DiagramSize = {

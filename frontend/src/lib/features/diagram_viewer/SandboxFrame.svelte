@@ -68,15 +68,35 @@
 		}
 	}
 
-	// Return the markup of the diagram as it looks right now, or null when none is mounted.
-	export function capture(): Promise<string | null> {
+	// Ask the sandbox for markup with a message built for this capture, and return its answer.
+	function request_capture(
+		build_message: (capture_id: number) => AppToSandboxMessage
+	): Promise<string | null> {
 		last_capture_id += 1;
 		const capture_id = last_capture_id;
 
 		return new Promise((resolve) => {
 			pending_captures.set(capture_id, resolve);
-			post_to_sandbox({ type: 'capture', capture_id });
+			post_to_sandbox(build_message(capture_id));
 		});
+	}
+
+	// Return the markup of the diagram as it looks right now, or null when none is mounted.
+	export function capture(): Promise<string | null> {
+		return request_capture((capture_id) => ({ type: 'capture', capture_id }));
+	}
+
+	// Return the markup of the diagram at other values and another time, leaving the screen as it is.
+	export function capture_at(
+		frame_values: ParameterValues,
+		frame_time: number
+	): Promise<string | null> {
+		return request_capture((capture_id) => ({
+			type: 'capture_at',
+			capture_id,
+			values: frame_values,
+			time: frame_time
+		}));
 	}
 
 	// Render each compile once the sandbox is ready, with the values and time current at that moment.

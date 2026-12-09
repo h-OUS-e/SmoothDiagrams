@@ -76,9 +76,9 @@ _Avoid_: gallery, assets
 
 ### Export
 
-Downloading a Step of a Node as a Svelte component, a static SVG, a PNG, or a JPEG.
-Each Export is remembered on its Node with the Step, the parameter values, the
-animation time, and the size it was made with.
+Downloading a Step of a Node as a Svelte component, a static SVG, a PNG, a JPEG, or
+an animated GIF. Each Export is remembered on its Node with the Step, the parameter
+values, the animation time, the swept parameters, and the size it was made with.
 _Avoid_: publish, download
 
 ### Interface
@@ -292,6 +292,27 @@ markup, a PNG or JPEG is that markup drawn on a canvas, and a Svelte component i
 the Step's source with the director's values written in as the defaults of its
 props. The server stores what the file was made from, not the file, so an Export
 can be made again without the app keeping copies of files the director already has.
+
+### A GIF is drawn frame by frame, at a fixed 24 frames a second
+
+A GIF plays the time animation and every Sweep that is playing when the export
+starts, so a paused Sweep, or any Sweep in Static View, holds its value. The viewer
+draws each frame with its own time and swept values and puts the current props back
+in the same task, so the diagram on screen never moves while frames are drawn.
+
+The GIF lasts until a looping animation and every Sweep are back where they started
+at once (a Sweep takes twice its sweep duration), so it repeats without a jump. An
+animation that plays once gets the time to reach its end. Motion that needs more
+than 30 seconds is refused instead of cut, and the director can pause a Sweep to
+leave it out. Each Sweep starts from its minimum, not from where it is on screen,
+so the Export's record (parameter values, swept parameter names, animation time 0)
+is enough to make the same file again.
+
+The owner fixed the frame rate at 24 on 2026-12-08, so it is a constant and not
+stored on the Export; store it if it ever becomes a setting. A GIF keeps a frame's
+delay in whole hundredths of a second, so the frames alternate between 4 and 5
+hundredths to keep the total duration exact. Unpainted areas turn white, because a
+GIF pixel is either fully transparent or not at all, which leaves rough edges.
 
 ### Visual similarity runs CLIP through ONNX Runtime, not torch
 

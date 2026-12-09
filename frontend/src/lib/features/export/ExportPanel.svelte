@@ -5,24 +5,49 @@
 	import PanelSection from '#lib/components/ui/PanelSection.svelte';
 	import SelectField from '#lib/components/ui/SelectField.svelte';
 	import TextField from '#lib/components/ui/TextField.svelte';
+	import type {
+		DiagramAnimation,
+		DrivingParameter
+	} from '#lib/features/diagram_viewer/diagram_parameters.ts';
 	import type { DiagramSize } from '#lib/features/diagram_viewer/viewer_outcome.ts';
-	import { build_file_name, scale_height, type ExportSettings } from './export_files.ts';
-	import { export_formats, format_details, pixel_size_limit } from './export_formats.ts';
+	import {
+		build_file_name,
+		scale_height,
+		type ExportProgress,
+		type ExportSettings
+	} from './export_files.ts';
+	import { export_formats, format_details } from './export_formats.ts';
+	import { gif_frame_rate, plan_gif } from './gif_frames.ts';
 
 	type Props = {
 		// Whether the viewer shows a step that can be exported.
 		can_export: boolean;
 		// Size of the diagram on screen in its own units, or null when there is none.
 		diagram_size: DiagramSize | null;
+		// Animation of the diagram on screen, which a GIF plays, or null when it has none.
+		animation: DiagramAnimation | null;
+		// Driving Parameters whose sweep is playing, which a GIF plays too.
+		swept_parameters: DrivingParameter[];
 		// Name the file gets unless the director writes another.
 		default_name: string;
 		// Exports of the selected node, oldest first.
 		exports: ExportDetail[];
 		// Make the file, save it, and remember the export; rejects when the file cannot be made.
-		on_export: (settings: ExportSettings) => Promise<void>;
+		on_export: (
+			settings: ExportSettings,
+			on_progress: (progress: ExportProgress) => void
+		) => Promise<void>;
 	};
 
-	let { can_export, diagram_size, default_name, exports, on_export }: Props = $props();
+	let {
+		can_export,
+		diagram_size,
+		animation,
+		swept_parameters,
+		default_name,
+		exports,
+		on_export
+	}: Props = $props();
 
 	// How many pixels an image gets for each unit of the diagram, unless the director sets a width.
 	const default_scale = 2;
@@ -37,7 +62,8 @@
 		svelte: 'The source of this step, with the values you set as its defaults.',
 		svg: 'The diagram as it looks now, at the time on the play slider.',
 		png: 'The diagram as it looks now. Areas it leaves unpainted stay transparent.',
-		jpeg: 'The diagram as it looks now. Areas it leaves unpainted turn white.'
+		jpeg: 'The diagram as it looks now. Areas it leaves unpainted turn white.',
+		gif: `The animation and the playing sweeps at ${gif_frame_rate} frames a second, playing again without end. Areas it leaves unpainted turn white.`
 	};
 
 	const date_format = new Intl.DateTimeFormat(undefined, {
@@ -47,6 +73,7 @@
 
 	let format = $state<ExportFormat>('png');
 	let is_exporting = $state(false);
+	let progress = $state<ExportProgress | null>(null);
 	let error_message = $state<string | null>(null);
 
 	// Follow the open piece and the diagram on screen until the director types a value.
@@ -54,10 +81,11 @@
 	let default_pixel_width = $derived(Math.round((diagram_size?.width ?? 0) * default_scale));
 	let pixel_width = $derived(default_pixel_width);
 
-	let has_pixels = $derived(format_details[format].has_pixels);
+	let pixel_size_limit = $derived(format_details[format].pixel_size_limit);
+	let has_pixels = $derived(pixel_size_limit !== null);
 	let pixel_height = $derived(diagram_size ? scale_height(diagram_size, pixel_width) : 0);
 	let size_problem = $derived.by(() => {
-		if (!has_pixels || !diagram_size) return null;
+		if (pixel_size_limit === null || !diagram_size) return null;
 		if (!Number.isInteger(pixel_width) || pixel_width < 1) {
 			return 'The width must be a whole number of pixels.';
 		}
@@ -65,6 +93,18 @@
 			return `An image can be at most ${pixel_size_limit} pixels on a side.`;
 		}
 		return null;
+	});
+
+	// Frames a GIF of the diagram on screen would hold, or why it cannot be one.
+	let gif_plan = $derived(plan_gif(animation, swept_parameters));
+	let format_problem = $derived(format === 'gif' && !gif_plan.ok ? gif_plan.message : null);
+	let has_problem = $derived(size_problem !== null || format_problem !== null);
+
+	// What the file holds besides its name: its size in pixels, and its frames when it has them.
+	let file_details = $derived.by(() => {
+		const details = has_pixels ? [`${pixel_width} by ${pixel_height} pixels`] : [];
+		if (format === 'gif' && gif_plan.ok) details.push(`${gif_plan.frames.length} frames`);
+		return details;
 	});
 	let newest_exports = $derived(exports.toReversed());
 
@@ -83,13 +123,15 @@
 	// Export with the settings on screen and show why when the file cannot be made.
 	async function export_diagram() {
 		is_exporting = true;
+		progress = null;
 		error_message = null;
 		try {
-			await on_export({ format, name, pixel_width });
+			await on_export({ format, name, pixel_width }, (next_progress) => (progress = next_progress));
 		} catch (error) {
 			error_message = error instanceof Error ? error.message : String(error);
 		} finally {
 			is_exporting = false;
+			progress = null;
 		}
 	}
 </script>
@@ -107,6 +149,9 @@
 						on_change={(value: string) => (format = read_format(value))}
 					/>
 					<p class="note">{format_notes[format]}</p>
+					{#if format_problem}
+						<p class="problem" role="alert">{format_problem}</p>
+					{/if}
 				</div>
 
 				<TextField label="File name" value={name} on_change={(value: string) => (name = value)} />
@@ -127,20 +172,19 @@
 
 			<!-- Say what will be saved, then offer to save it. -->
 			<div class="action">
-				{#if !size_problem}
+				{#if !has_problem}
 					<p class="summary">
-						Saves {build_file_name(name, format)}{has_pixels
-							? `, ${pixel_width} by ${pixel_height} pixels`
-							: ''}.
+						Saves {[build_file_name(name, format), ...file_details].join(', ')}.
 					</p>
 				{/if}
-				<Button
-					variant="primary"
-					disabled={is_exporting || size_problem !== null}
-					onclick={export_diagram}
-				>
+				<Button variant="primary" disabled={is_exporting || has_problem} onclick={export_diagram}>
 					{is_exporting ? 'Exporting' : 'Export'}
 				</Button>
+				{#if progress}
+					<p class="note" role="status">
+						Drew {progress.drawn_frame_count} of {progress.frame_count} frames.
+					</p>
+				{/if}
 				{#if error_message}
 					<p class="problem" role="alert">{error_message}</p>
 				{/if}

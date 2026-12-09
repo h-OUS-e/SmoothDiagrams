@@ -13,6 +13,7 @@
 	import ControlsPanel from '#lib/features/controls/ControlsPanel.svelte';
 	import type {
 		ParameterValue,
+		ParameterValues,
 		SliderPlacement
 	} from '#lib/features/diagram_viewer/diagram_parameters.ts';
 	import DiagramViewer from '#lib/features/diagram_viewer/DiagramViewer.svelte';
@@ -26,6 +27,7 @@
 	import {
 		build_export_file,
 		download_file,
+		type ExportProgress,
 		type ExportSettings
 	} from '#lib/features/export/export_files.ts';
 	import ExportPanel from '#lib/features/export/ExportPanel.svelte';
@@ -121,18 +123,30 @@
 	}
 
 	// Make the file of an export from the step on screen, save it, and remember the export.
-	async function export_diagram(settings: ExportSettings) {
+	async function export_diagram(
+		settings: ExportSettings,
+		on_progress: (progress: ExportProgress) => void
+	) {
 		const step = workspace.selected_step;
 		if (!step) return;
 
 		// Fix the values and the time first, so the record matches the file even if a control moves.
 		const parameter_values = $state.snapshot(workspace.parameter_values);
-		const animation_time = workspace.time;
+		const animation_time = settings.format === 'gif' ? 0 : workspace.time;
+		const swept_parameters = settings.format === 'gif' ? workspace.driving_sweeps.playing : [];
+
+		// Stop handing out frames once the viewer shows another step, whose frames would be mixed in.
+		const is_step_shown = () => workspace.can_export && workspace.selected_step?.id === step.id;
 		const file = await build_export_file({
 			...settings,
 			source: step.source,
 			values: parameter_values,
-			capture: () => viewer?.capture() ?? Promise.resolve(null)
+			animation: workspace.animation,
+			swept_parameters,
+			capture: () => viewer?.capture() ?? Promise.resolve(null),
+			capture_at: (values: ParameterValues, time: number) =>
+				(is_step_shown() ? viewer?.capture_at(values, time) : null) ?? Promise.resolve(null),
+			on_progress
 		});
 		download_file(file);
 
@@ -141,6 +155,9 @@
 			format: settings.format,
 			parameter_values,
 			animation_time,
+			swept_parameter_names: swept_parameters.map(
+				(driving_parameter) => driving_parameter.parameter.name
+			),
 			pixel_width: file.pixel_size?.width ?? null,
 			pixel_height: file.pixel_size?.height ?? null
 		});
@@ -381,6 +398,8 @@
 				<ExportPanel
 					can_export={workspace.can_export}
 					{diagram_size}
+					animation={workspace.animation}
+					swept_parameters={workspace.driving_sweeps.playing}
 					default_name={workspace.piece?.name ?? ''}
 					exports={workspace.node?.exports ?? []}
 					on_export={export_diagram}

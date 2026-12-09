@@ -79,9 +79,42 @@ def test_pixel_size_must_fit_the_format(
 		== 422
 	)
 	assert export_step(client, node, format="gif").status_code == 422
+	assert export_step(client, node, format="webm").status_code == 422
 
 	too_wide = export_step(client, node, format="png", pixel_width=20000, pixel_height=600)
 	assert too_wide.status_code == 422
+
+
+def test_gif_export_is_remembered_with_its_size(
+	client: TestClient, scripted_provider: ScriptedProvider
+) -> None:
+	node = generate_node(client, scripted_provider, create_piece(client))
+
+	response = export_step(
+		client,
+		node,
+		format="gif",
+		pixel_width=800,
+		pixel_height=600,
+		swept_parameter_names=["ring_count"],
+	)
+
+	assert response.status_code == 201
+	export = response.json()
+	assert export["format"] == "gif"
+	assert (export["pixel_width"], export["pixel_height"]) == (800, 600)
+	assert export["swept_parameter_names"] == ["ring_count"]
+	assert client.get(f"/nodes/{node['id']}").json()["exports"] == [export]
+
+
+def test_only_a_gif_export_plays_sweeps(
+	client: TestClient, scripted_provider: ScriptedProvider
+) -> None:
+	node = generate_node(client, scripted_provider, create_piece(client))
+
+	response = export_step(client, node, format="svg", swept_parameter_names=["ring_count"])
+
+	assert response.status_code == 422
 
 
 def test_step_of_another_node_cannot_be_exported(

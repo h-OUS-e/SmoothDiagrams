@@ -8,7 +8,8 @@ export type AppToSandboxMessage =
 	| { type: 'render'; render_id: number; code: string; values: ParameterValues; time: number }
 	| { type: 'set_values'; values: ParameterValues }
 	| { type: 'set_time'; time: number }
-	| { type: 'capture'; capture_id: number };
+	| { type: 'capture'; capture_id: number }
+	| { type: 'capture_at'; capture_id: number; values: ParameterValues; time: number };
 
 export type SandboxToAppMessage =
 	| { type: 'ready' }

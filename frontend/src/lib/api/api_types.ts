@@ -63,16 +63,18 @@ export type StepSummary = Pick<
 	'id' | 'step_index' | 'step_reasoning' | 'render_svg' | 'is_rejected'
 >;
 
-export type ExportFormat = 'svelte' | 'svg' | 'png' | 'jpeg';
+export type ExportFormat = 'svelte' | 'svg' | 'png' | 'jpeg' | 'gif';
 
 // What an export was made from: a step, as it looked with these values at this time.
 export type ExportInput = {
 	step_id: string;
 	format: ExportFormat;
 	parameter_values: ParameterValues;
-	// Animation clock in seconds.
+	// Animation clock in seconds; a GIF plays the whole animation and is recorded at 0.
 	animation_time: number;
-	// Size of a PNG or JPEG in pixels; null for the formats that have no fixed size.
+	// Names of the Driving Parameters whose Sweep a GIF plays; empty for every other format.
+	swept_parameter_names: string[];
+	// Size of a PNG, JPEG, or GIF in pixels; null for the formats that have no fixed size.
 	pixel_width: number | null;
 	pixel_height: number | null;
 };

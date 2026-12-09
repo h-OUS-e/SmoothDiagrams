@@ -1,5 +1,7 @@
 /* Positions along the back and forth Sweep of a Driving Parameter. */
 
+import type { DrivingParameter } from '#lib/features/diagram_viewer/diagram_parameters.ts';
+
 /**
  * Return the slider position for a sweep phase, easing with a sine at both ends.
  *
@@ -26,4 +28,20 @@ export function sweep_position(phase: number): number {
 export function sweep_phase(position: number, forward: boolean): number {
 	const forward_phase = Math.acos(1 - 2 * Math.min(1, Math.max(0, position))) / Math.PI;
 	return forward ? forward_phase : 2 - forward_phase;
+}
+
+/**
+ * Return the value a Driving Parameter reaches some seconds into a sweep that starts at its minimum.
+ *
+ * Args:
+ *   driving_parameter: The parameter and how long one way of its sweep takes.
+ *   elapsed: Seconds since the sweep left the minimum.
+ *
+ * Returns:
+ *   The value between the parameter's minimum and maximum.
+ */
+export function sweep_value(driving_parameter: DrivingParameter, elapsed: number): number {
+	const { parameter, sweep_duration } = driving_parameter;
+	const phase = (elapsed / sweep_duration) % 2;
+	return parameter.min + (parameter.max - parameter.min) * sweep_position(phase);
 }

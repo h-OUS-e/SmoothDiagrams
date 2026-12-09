@@ -64,7 +64,7 @@ class ProjectInput(NameInput):
 # ---------------------------------------------------------------------------
 
 # Export formats that are made of pixels and so have a size.
-pixel_formats = (ExportFormat.PNG, ExportFormat.JPEG)
+pixel_formats = (ExportFormat.PNG, ExportFormat.JPEG, ExportFormat.GIF)
 
 # Longest side an exported image may have, in pixels; browsers cannot draw larger ones.
 pixel_size_limit = 16384
@@ -100,6 +100,7 @@ class ExportDetail(ApiModel):
 	format: ExportFormat
 	parameter_values: dict[str, Any]
 	animation_time: float
+	swept_parameter_names: list[str]
 	pixel_width: int | None
 	pixel_height: int | None
 	created_at: datetime
@@ -167,6 +168,7 @@ class ExportInput(BaseModel):
 	format: ExportFormat
 	parameter_values: dict[str, float | str | bool] = Field(default_factory=dict)
 	animation_time: float = Field(default=0.0, ge=0)
+	swept_parameter_names: list[str] = Field(default_factory=list)
 	pixel_width: int | None = Field(default=None, gt=0, le=pixel_size_limit)
 	pixel_height: int | None = Field(default=None, gt=0, le=pixel_size_limit)
 
@@ -176,9 +178,16 @@ class ExportInput(BaseModel):
 		has_size = self.pixel_width is not None and self.pixel_height is not None
 		has_no_size = self.pixel_width is None and self.pixel_height is None
 		if self.format in pixel_formats and not has_size:
-			raise ValueError("A PNG or JPEG export needs a width and a height in pixels.")
+			raise ValueError("A PNG, JPEG, or GIF export needs a width and a height in pixels.")
 		if self.format not in pixel_formats and not has_no_size:
-			raise ValueError("Only a PNG or JPEG export has a size in pixels.")
+			raise ValueError("Only a PNG, JPEG, or GIF export has a size in pixels.")
+		return self
+
+	@model_validator(mode="after")
+	def check_swept_parameters(self) -> "ExportInput":
+		"""Refuse swept parameters for every format but a GIF, the only one that plays."""
+		if self.format != ExportFormat.GIF and self.swept_parameter_names:
+			raise ValueError("Only a GIF export plays the Sweep of a Driving Parameter.")
 		return self
 
 

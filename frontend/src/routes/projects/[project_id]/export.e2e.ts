@@ -8,12 +8,41 @@ import {
 	mock_project_routes,
 	project
 } from '../../../../e2e/mock_backend.ts';
-import { sample_diagram_source } from '../../../../e2e/sample_diagram.ts';
+import { driving_diagram_source, sample_diagram_source } from '../../../../e2e/sample_diagram.ts';
 
 const node = build_finished_node(sample_diagram_source);
 
 // Bytes every PNG file starts with.
 const png_signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+// Return how long each frame of a GIF file stays on screen, in hundredths of a second.
+function read_gif_frame_delays(image: Buffer): number[] {
+	const delays: number[] = [];
+
+	// Return the position after a run of sub-blocks, which ends with a block of size zero.
+	const skip_sub_blocks = (position: number) => {
+		while (image[position] !== 0) position += image[position] + 1;
+		return position + 1;
+	};
+
+	// Return the bytes a color table takes, read from the flags that announce it.
+	const read_color_table_size = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+
+	// Skip the header, the screen size, and the color table every frame shares.
+	let position = 13 + read_color_table_size(image[10]);
+
+	// Walk the blocks up to the trailer, reading the delay each frame announces.
+	while (image[position] !== 0x3b) {
+		if (image[position] === 0x21) {
+			if (image[position + 1] === 0xf9) delays.push(image.readUInt16LE(position + 4));
+			position = skip_sub_blocks(position + 2);
+		} else {
+			// Skip an image: its placement, its own color table, the code size, and its pixels.
+			position = skip_sub_blocks(position + 11 + read_color_table_size(image[position + 9]));
+		}
+	}
+	return delays;
+}
 
 // Answer a remembered export with what was sent, the way the server does.
 async function mock_export_route(page: Page) {
@@ -37,6 +66,14 @@ async function export_and_wait(page: Page): Promise<{ download: Download; sent: 
 
 	const download = await download_started;
 	return { download, sent: (await export_request).postDataJSON() as ExportInput };
+}
+
+// Show a diagram that has a sweeping Driving Parameter and no animation in place of the sample.
+async function show_driving_diagram(page: Page) {
+	await mock_piece_with_node(page, build_finished_node(driving_diagram_source));
+	await page.reload();
+	const diagram = page.frameLocator('iframe[title="Diagram"]').first();
+	await expect(diagram.locator('circle')).toHaveCount(3);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -75,6 +112,7 @@ test('exports a Svelte component whose defaults are the values on screen', async
 		format: 'svelte',
 		parameter_values: { ring_count: 7, ink: '#d3262e' },
 		animation_time: 0,
+		swept_parameter_names: [],
 		pixel_width: null,
 		pixel_height: null
 	});
@@ -118,6 +156,70 @@ test('exports the diagram as it looks now as an SVG file', async ({ page }) => {
 	expect(markup.match(/<circle/g)).toHaveLength(3);
 	expect(markup).toContain('r="22"');
 	expect(sent).toMatchObject({ format: 'svg', animation_time: 2, pixel_width: null });
+});
+
+test('exports the whole animation as a GIF that plays again without end', async ({ page }) => {
+	// Leave the clock away from the start, which a GIF must neither depend on nor move.
+	await page.getByLabel('Animation time').fill('2');
+	await page.getByRole('tab', { name: 'Export' }).click();
+	await page.getByLabel('Format').selectOption('gif');
+	await page.getByLabel('Width in pixels').fill('200');
+	await expect(page.getByText('Saves piece_1.gif, 200 by 150 pixels, 96 frames.')).toBeVisible();
+
+	const { download, sent } = await export_and_wait(page);
+
+	// The file is a GIF of the size asked for that repeats.
+	const image = await readFile(await download.path());
+	expect(image.subarray(0, 6).toString('latin1')).toBe('GIF89a');
+	expect([image.readUInt16LE(6), image.readUInt16LE(8)]).toEqual([200, 150]);
+	expect(image.includes('NETSCAPE2.0')).toBe(true);
+
+	// Its frames cover the four seconds of the animation at 24 frames a second.
+	const delays = read_gif_frame_delays(image);
+	expect(delays).toHaveLength(96);
+	expect(delays.reduce((total, delay) => total + delay, 0)).toBe(400);
+
+	// The export is recorded at the start of the clock, and the diagram on screen stayed where it was.
+	expect(sent).toMatchObject({
+		format: 'gif',
+		animation_time: 0,
+		swept_parameter_names: [],
+		pixel_width: 200,
+		pixel_height: 150
+	});
+	const diagram = page.frameLocator('iframe[title="Diagram"]').first();
+	await expect(diagram.locator('circle').first()).toHaveAttribute('r', '22');
+	await expect(page.getByText('GIF, 200 by 150', { exact: true })).toBeVisible();
+});
+
+test('plays the sweep of a Driving Parameter in a GIF', async ({ page }) => {
+	await show_driving_diagram(page);
+	await page.getByRole('tab', { name: 'Export' }).click();
+	await page.getByLabel('Format').selectOption('gif');
+	await page.getByLabel('Width in pixels').fill('200');
+
+	// A sweep that takes one second each way is back where it started after two.
+	await expect(page.getByText('Saves piece_1.gif, 200 by 150 pixels, 48 frames.')).toBeVisible();
+	const { download, sent } = await export_and_wait(page);
+
+	const delays = read_gif_frame_delays(await readFile(await download.path()));
+	expect(delays).toHaveLength(48);
+	expect(delays.reduce((total, delay) => total + delay, 0)).toBe(200);
+	expect(sent).toMatchObject({ format: 'gif', swept_parameter_names: ['spacing'] });
+});
+
+test('refuses a GIF of a diagram in which nothing moves', async ({ page }) => {
+	await show_driving_diagram(page);
+
+	// Static View pauses the sweep, and the diagram has no animation.
+	await page.getByRole('main').getByRole('radio', { name: 'Static' }).check({ force: true });
+	await page.getByRole('tab', { name: 'Export' }).click();
+	await page.getByLabel('Format').selectOption('gif');
+
+	await expect(page.getByRole('alert')).toHaveText(
+		'A GIF plays the animation and the playing sweeps of a diagram, and this one has neither.'
+	);
+	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
 });
 
 test('refuses an image wider than a browser can draw', async ({ page }) => {

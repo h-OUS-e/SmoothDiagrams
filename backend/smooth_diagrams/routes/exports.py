@@ -34,6 +34,7 @@ async def add_export(
 		format=export_input.format,
 		parameter_values=export_input.parameter_values,
 		animation_time=export_input.animation_time,
+		swept_parameter_names=export_input.swept_parameter_names,
 		pixel_width=export_input.pixel_width,
 		pixel_height=export_input.pixel_height,
 	)

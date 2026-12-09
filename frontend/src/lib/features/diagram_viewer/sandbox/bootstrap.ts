@@ -46,8 +46,8 @@ function report_failure(stage: RenderFailureStage, error: unknown) {
 }
 
 // Return the props the diagram receives: parameter values plus the animation clock.
-function build_diagram_props(): DiagramProps {
-	return { ...values, [time_prop]: time };
+function build_diagram_props(prop_values: ParameterValues, prop_time: number): DiagramProps {
+	return { ...prop_values, [time_prop]: prop_time };
 }
 
 // Resolve on a later task, giving errors thrown by pending work time to arrive.
@@ -68,6 +68,18 @@ function remove_diagram_styles() {
 function capture_svg_markup(): string | null {
 	const svg = document.body.querySelector('svg');
 	return svg ? serialize_svg(svg) : null;
+}
+
+// Return the markup of the mounted diagram drawn with other values at another time.
+function capture_svg_markup_at(frame_values: ParameterValues, frame_time: number): string | null {
+	// Draw the frame and put the current props back in one task, so the screen never shows the frame.
+	host.set_diagram_props(build_diagram_props(frame_values, frame_time));
+	flushSync();
+	const svg_markup = capture_svg_markup();
+
+	host.set_diagram_props(build_diagram_props(values, time));
+	flushSync();
+	return svg_markup;
 }
 
 // Load compiled diagram code, mount it, and report whether it rendered.
@@ -101,7 +113,10 @@ async function render_diagram(message: Extract<AppToSandboxMessage, { type: 'ren
 	// Mount the diagram and run its effects, so render errors surface before the check below.
 	try {
 		remove_diagram_styles();
-		host.show_diagram(diagram_module.default as Component<DiagramProps>, build_diagram_props());
+		host.show_diagram(
+			diagram_module.default as Component<DiagramProps>,
+			build_diagram_props(values, time)
+		);
 		flushSync();
 	} catch (error) {
 		report_failure('render', error);
@@ -129,11 +144,11 @@ function handle_app_message(event: MessageEvent<AppToSandboxMessage>) {
 			break;
 		case 'set_values':
 			values = message.values;
-			host.set_diagram_props(build_diagram_props());
+			host.set_diagram_props(build_diagram_props(values, time));
 			break;
 		case 'set_time':
 			time = message.time;
-			host.set_diagram_props(build_diagram_props());
+			host.set_diagram_props(build_diagram_props(values, time));
 			break;
 		case 'capture':
 			flushSync();
@@ -141,6 +156,13 @@ function handle_app_message(event: MessageEvent<AppToSandboxMessage>) {
 				type: 'captured',
 				capture_id: message.capture_id,
 				svg_markup: capture_svg_markup()
+			});
+			break;
+		case 'capture_at':
+			post_to_app({
+				type: 'captured',
+				capture_id: message.capture_id,
+				svg_markup: capture_svg_markup_at(message.values, message.time)
 			});
 			break;
 	}

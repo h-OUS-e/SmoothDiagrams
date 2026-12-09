@@ -75,6 +75,7 @@ class ExportFormat(enum.StrEnum):
 	SVG = "svg"
 	PNG = "png"
 	JPEG = "jpeg"
+	GIF = "gif"
 
 
 def string_enum(enum_class: type[enum.StrEnum]) -> Enum:
@@ -225,7 +226,10 @@ class Export(Base):
 	parameter_values: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 	animation_time: Mapped[float] = mapped_column(Float, default=0.0)
 
-	# Size of a PNG or JPEG in pixels; empty for the formats that have no fixed size.
+	# Names of the Driving Parameters whose Sweep a GIF plays; empty for every other format.
+	swept_parameter_names: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+	# Size of a PNG, JPEG, or GIF in pixels; empty for the formats that have no fixed size.
 	pixel_width: Mapped[int | None] = mapped_column(Integer)
 	pixel_height: Mapped[int | None] = mapped_column(Integer)
 	created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=current_time)

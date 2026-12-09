@@ -90,6 +90,14 @@
 		return sandbox_frame?.capture() ?? Promise.resolve(null);
 	}
 
+	// Return the markup of the diagram at other values and another time, leaving the screen as it is.
+	export function capture_at(
+		frame_values: ParameterValues,
+		frame_time: number
+	): Promise<string | null> {
+		return sandbox_frame?.capture_at(frame_values, frame_time) ?? Promise.resolve(null);
+	}
+
 	// Compile the source whenever it changes, keeping the last good diagram on screen meanwhile.
 	$effect(() => {
 		const next_source = source;
